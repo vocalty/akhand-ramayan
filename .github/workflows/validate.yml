@@ -1,0 +1,21 @@
+name: Validate
+
+# Same checks as scripts/validate.sh, run on every push / PR to main.
+# No external dependencies, no secrets. Fails the run on any hard error;
+# known gaps (e.g. Ayodhya not built yet) are warnings, not failures.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Validate Kand data, references and JS
+        run: bash scripts/validate.sh
