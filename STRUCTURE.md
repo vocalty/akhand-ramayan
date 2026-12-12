@@ -1,8 +1,15 @@
 # Ramayan project — standard structure & naming conventions
 
+> **Authority: `STANDARDS.md` is the single rulebook for this
+> project.** This file is its layout/naming reference. If the two
+> ever disagree, `STANDARDS.md` wins — fix this file, do not improvise.
+
 Date: 2026-12-12. Applies to the whole Ramayan project
 (`ramayan-dev-deploy/` = deploy project root,
 `ramayan-production/` = production/dataset work).
+Source of truth: GitHub `vocalty/akhand-ramayan`, branch `main`;
+Cloudflare Pages auto-deploys from `main` — see `STANDARDS.md` (a)/(f)
+and `docs/DEPLOY.md`. The Workers URL is legacy fallback only.
 
 ## 1. The one decision that shapes everything
 
@@ -51,16 +58,17 @@ and `sw.js` at the root).
 ├── icon.svg
 ├── apple-touch-icon.png
 ├── favicon-32.png
-├── wrangler.toml                       # deploy config (root — Wrangler expects it here)
-├── .assetsignore                       # upload exclusions
+├── wrangler.toml                       # LEGACY Workers fallback config (see STANDARDS.md (a))
+├── .assetsignore                       # upload exclusions (legacy Wrangler)
 ├── README.md                           # project overview (this folder)
+├── STANDARDS.md                        # THE RULEBOOK — authority over this file
 ├── STRUCTURE.md                        # this file
 ├── docs/                               # never uploaded
 │   ├── DEPLOY.md                       # deploy steps
 │   └── CHANT-TEST.md                   # Chant Along test plan
 ├── scripts/                            # never uploaded
-│   ├── deploy.sh                       # Mac/Linux one-command deploy
-│   └── deploy.bat                      # Windows one-command deploy
+│   ├── deploy.sh                       # Mac/Linux legacy fallback deploy
+│   └── deploy.bat                      # Windows legacy fallback deploy
 ├── assets/
 │   └── audio/                          # future recordings (empty now)
 │       └── README.md                   # audio file naming (see §4)
@@ -102,15 +110,15 @@ it in place; the previous version goes to `archive/backups/` with
 a dated `.bak-` suffix first. No second index file anywhere in
 the deploy folder.
 
-## 4. What gets uploaded (and what never does)
+## 4. What gets deployed (and what never does)
 
-Uploaded (Wrangler assets, folder root): `index.html`,
+Deployed by Pages from the repo root: `index.html`,
 `sundarkand.json`, `kands/*.json`, `manifest.webmanifest`,
-`sw.js`, all root icons.
+`sw.js`, all root icons. (Pages serves the repo root as-is; the
+legacy Wrangler upload used the same set — see `.assetsignore`.)
 
-Never uploaded (`.assetsignore`): `archive/`, `docs/`,
-`scripts/`, `*.md`, `*.zip`, `*.bak-*`, `wrangler.toml`,
-`node_modules`, `.wrangler/`.
+Never deployed: `archive/`, `docs/`, `scripts/`, `*.md`, `*.zip`,
+`*.bak-*`, `wrangler.toml`, `node_modules`, `.wrangler/`.
 
 `assets/audio/` is empty today. When recordings land, audio files
 go there as `<kand>-kand-<chapter>.mp3` (or the single-file name
@@ -119,7 +127,10 @@ the app expects — check `KAND_AUDIO` in `index.html` first), and
 
 ## 5. Deploy from the new structure
 
-Unchanged in spirit — one command, from the project root:
+Normal deploy (see `STANDARDS.md` (f) and `docs/DEPLOY.md`):
+push to GitHub `main` → Cloudflare Pages auto-deploys. No command.
+
+Legacy fallback only — one Wrangler command, from the project root:
 
 ```sh
 npx wrangler login        # first time only
@@ -131,19 +142,25 @@ npx wrangler deploy       # any computer, from the project root
 The scripts `cd` to the project root themselves, so they also
 work when run from inside `scripts/`. `wrangler.toml` stays at
 the root (Wrangler looks for it in the working directory) with
-`[assets] directory = "./"`.
+`[assets] directory = "./"`. Use this fallback only if Pages
+auto-deploy is broken, and say so when you do.
 
 ## 6. Kand data flow (so a new Kand doesn't break the app)
 
 1. Build in `ramayan-production/kands/` as `<kand>-kand.json`
    (schema = `sundarkand.json`: id, type, number, Devanagari,
    Hindi meaning, transliteration, English meaning).
+   Record sources; never invent verse text — see `STANDARDS.md` (e).
 2. Verify: JSON parses, verse counts match the Kand totals,
-   no duplicate ids, no empty text, spot-check vs source.
-3. Copy the verified file to `ramayan-dev-deploy/kands/`.
+   no duplicate ids, no empty text, 10 spot-checks vs source.
+   Update the status/counts in `kands/README.md` in the same change.
+3. Copy the verified file to the repo `kands/` (and to
+   `ramayan-dev-deploy/kands/` locally).
    The app already lists `kands/<kand>-kand.json` in its Kand
    loader; Sundar Kand stays embedded in `index.html` plus
    `./sundarkand.json` for English meanings.
-4. Deploy with the one command above; test the new Kand on
-   the live site (tap it on the main screen — unready Kands
-   show "data not added yet" instead of breaking).
+4. Run the pre-push checklist (`STANDARDS.md` (g)), commit, and
+   push to GitHub `main` after Sandeep approves; Pages auto-deploys.
+   Test the new Kand on the live site (tap it on the main screen —
+   unready Kands show "data not added yet" instead of breaking).
+   Partial Kands are never shipped as complete.
