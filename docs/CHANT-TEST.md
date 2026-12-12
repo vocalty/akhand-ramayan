@@ -1,0 +1,267 @@
+# Chant Along — device test checklist
+
+Build: `index.html` (self-contained, 343 Sundarkand verses) — upload to the
+dev URL as usual: Workers & Pages → Upload static files → rename to `index.html`.
+Dev URL: https://fragrant-term-c9fb.newssandeep.workers.dev/ (HTTPS required — the
+microphone will not work on plain HTTP, and the preview host cannot run it).
+
+Listen mode is still a silent simulation (no real audio yet — audio work parked).
+This test is for **Chant Along only**.
+
+## Before you start
+- [ ] Uploaded the new `index.html` and opened the live dev URL (not the wireframe preview).
+- [ ] Phone/laptop has internet (recognition is done by Google's servers, not on-device).
+- [ ] Quiet room, one person chanting, phone ~30 cm from your mouth.
+
+## First run — permission pop-ups (EXPECTED, first time only)
+When you tap the mic the first time, iPhone shows a couple of approval
+pop-ups (microphone, and speech recognition) — approve them all. That is
+normal iOS behaviour, not a problem. The app asks once up front, before
+listening starts, and never asks again per verse; stopping/starting the mic
+afterwards does not re-prompt. If you deny one by mistake, allow it in the
+site settings (padlock / site settings in the browser) and tap the mic again.
+
+## 1. iPhone — Safari (expected: WORKS — tested Dec 12, 2026)
+Sandeep tested iPhone Safari on Dec 12, 2026 and it **does listen**: heard
+words appeared with the sequence rarity (e.g. Shloka 1, "2-word sequence ·
+unique in Sundarkand · very likely" — a 2-word tentative follow moves the
+screen, a 3rd word makes it strong, a 4th locks it).
+1. Open the dev URL in Safari. Tap **🎙 Chant Along**, then the **mic**.
+2. Approve the first-run permission pop-ups (above).
+3. Chant Shloka 1 slowly: "शान्तं शाश्वतमप्रमेयमनघं निर्वाणशान्तिप्रदं …"
+   Expected: status shows your heard words + match. As soon as **2
+   distinctive words in a row** are heard (see "How matching works"
+   below), the screen moves to the verse, marked "(live — maybe)";
+   a 3rd word makes it strong, a 4th locks it in — you no longer
+   need to reach any % for that.
+4. **Live-movement test (new, Dec 12 — the fix for "screen only moves
+   after I stop the mic"):** do NOT stop the mic. Keep chanting
+   continuously from Shloka 1 into Shloka 2 ("नान्या स्पृहा रघुपते
+   हृदयेऽस्मदीये, सत्यं वदामि च भवानखिलान्तरात्मा…") and on into
+   Shloka 3, without tapping anything.
+   Expected: the highlight, the "● Now" marker, the progress bar /
+   "Sundar Kand • Shloka 2" label and the scroll move **while you are
+   still speaking** — the status line shows "✓ Shloka 2 — following you
+   (live)" and now also "4-word sequence" (or however many words in a
+   row it matched). The words of the new verse light in the **lighter orange**
+   (tentative) as you chant them, turning solid orange once the
+   recogniser settles. You should never need to stop the mic (or tap
+   it) to see movement. If you pause mid-verse and the match drops,
+   the screen stays on the last matched verse — it does not jump back.
+   **Try the fast test:** chant just "परसा पुनि" — two words —
+   and the screen should already move to Doha 1, marked "(live —
+   maybe)". Chant "परसा पुनि कीन्ह" and it turns strong; chant the
+   full first line ("हनूमान तेहि परसा कर पुनि कीन्ह प्रनाम") and it
+   locks, long before the whole doha is done.
+5. **Screen-follow test:** chant ahead — e.g. chant Doha 1 (SK-009,
+   "हनूमान तेहि परसा कर पुनि कीन्ह प्रनाम। राम काजु कीन्हें बिनु मोहि कहाँ बिश्राम॥").
+   Expected: the highlight moves to Doha 1, the "● Now" marker moves with it,
+   the progress bar / "Sundar Kand • Doha 1" label updates, and the verse
+   list **scrolls so the matched verse is centred on screen**. Chant the
+   next verse — it advances verse by verse, screen following each time.
+6. **Karaoke word test (new, Dec 12):** in Chant Along, chant Shloka 1
+   (SK-001) or Doha 1 (SK-009) **slowly, one word at a time**, and watch
+   the words inside the verse itself. Expected: each word turns **orange
+   and bold** as you chant it, in order; words you have not reached yet
+   stay dimmer; words you already sang stay orange. While you are
+   mid-word you may see the next word light in a **lighter orange** —
+   that is the tentative (still-hearing) shade; it only turns solid
+   orange once the recogniser settles. Words never light out of order
+   and never go backwards. The current verse also looks **bigger and
+   centred** while chanting, so it is readable at a glance. Chant the
+   next verse — the new verse starts with no words lit. Tap any verse
+   to resync — its words reset too.
+7. Tap any verse — it resyncs ("Resynced to … — chant from here") and the
+   screen jumps to it; listening follows from there.
+8. Scroll the verse list manually while listening — auto-follow pauses for
+   a few seconds, then resumes on the next matched verse (it will not fight
+   your scrolling).
+9. Tap the mic again to stop. Tap ✕ Exit to return to Listen.
+
+## 2. iPhone — Chrome
+Same steps as Safari. If listening fails on a given iPhone/browser, the app
+now shows the **specific** error (mic blocked / offline / could not start)
+instead of claiming the browser cannot listen — send a screenshot of that
+message. Do not assume in advance that it cannot work.
+
+## 3. Laptop — Chrome (expected: works best)
+1. Open the dev URL in Chrome. Tap **🎙 Chant Along**, then the **mic** button.
+2. Allow the microphone when Chrome asks (first time only).
+3. Chant SK-009 slowly and clearly, from the top of the verse list (scroll to Doha 1):
+   "हनूमान तेहि परसा कर पुनि कीन्ह प्रनाम। राम काजु कीन्हें बिनु मोहि कहाँ बिश्राम॥"
+4. Expected: the status line shows your heard words, the sequence rarity ("2-word sequence · unique in Sundarkand · very likely") and "Doha 1 — following you",
+   the highlight moves to Doha 1 and the screen centres on it. Chant the next verse (SK-010) — highlight advances, screen follows.
+5. Tap any verse — it resyncs and listening follows from there.
+6. Tap the mic again to stop. Tap ✕ Exit to return to Listen.
+
+## 5. Search / jump (new, Dec 12, 2026 — merged build)
+Tap the 🔍 button (top right, next to night mode) to open the jump sheet.
+1. Type a Doha number, e.g. `10` — the list shows Doha 10 (and any verse
+   whose number contains 10). Tap it — the sheet closes and the verse list
+   jumps to Doha 10.
+2. Type a word, e.g. `परसा` (Devanagari) or `parasa` (Roman) — the list
+   shows matching verses (searches verse text, Hindi meaning, English
+   meaning and transliteration). Tap one to jump to it.
+3. With the sheet empty, it lists the current verse plus all dohas/shlokas;
+   the chips at the top (Shloka 1, Doha 1, Doha 10 … Doha 60) jump straight
+   to that verse.
+4. While listening or playing, if you scroll away from the active verse, a
+   pill appears — "↑ Back to <verse>" — tap it to re-centre on the verse.
+5. Tap the 🔍 button again, the ✕, or anywhere outside the sheet to close it.
+Expected: no dead ends — a number that matches nothing says "No matching
+verses found." (Verified in the lab, Dec 12, 2026: search "10" finds Doha 10,
+search "परसा" finds Doha 1, chip "Doha 10" jumps to it.)
+
+## 6. PWA / install / offline (new, Dec 12, 2026 — merged build)
+The upload is now a complete app, not a single file — upload the
+whole set together (all 10 files at the root; the release zip is
+kept at `archive/releases/ramayan-app-final-2026-12-12.zip`):
+`index.html`, `sundarkand.json`, `manifest.webmanifest`, `sw.js`,
+`icon.svg`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`,
+`apple-touch-icon.png`, `favicon-32.png`.
+1. Open the dev URL in Chrome/Android or Safari/iPhone — the app registers
+   its service worker and precaches the shell + `sundarkand.json`, so the
+   next launch works offline (verses + Hindi/English meanings included).
+2. Install: Android Chrome menu → "Install app"; iPhone Safari Share →
+   "Add to Home Screen". The installed icon is the diya. The More pane's
+   Install button says "Already installed ✓" when opened from the home
+   screen. Note: on iPhone, speech recognition does NOT work from the
+   installed (home-screen) app — Apple only allows it in Safari itself.
+   If the mic says "Voice listening is not available from the Home Screen
+   app", open the same URL in Safari to chant along.
+3. Home-screen shortcut "Chant Along" (long-press the installed icon, if
+   offered) opens straight into Chant mode (`?mode=chant`).
+4. English meanings: the Meaning selector now has a real English option —
+   pick "Meaning: English" and each verse shows its English meaning
+   (loaded from `sundarkand.json`; if that file is missing, it falls back
+   to showing the Hindi meaning with a note, and nothing else breaks).
+5. State is remembered on the device: night mode, text size, speed,
+   meaning language, last verse and saved verses survive a reload.
+6. Other Kands: tapping Bal/Ayodhya/etc. in the Kand list shows
+   "<Kand> data is not added yet — Sundar Kand is ready." and stays on
+   Sundar Kand (verified in the lab, Dec 12, 2026). Only Sundar Kand
+   ships in this build.
+
+## 7. Android phone — Chrome (expected: works, like laptop Chrome)
+1. Same as laptop Chrome. Allow mic (first time only). Chant SK-009 — highlight and screen should follow.
+
+## If it fails — send me this
+- Which device + browser (e.g. "iPhone Safari", "laptop Chrome").
+- Screenshot of the status line under the player (it shows Heard / Match / sequence rarity).
+- What you chanted, and whether the highlight moved, stayed, or jumped to the wrong verse — and whether the screen scrolled to the matched verse.
+- If the mic button did nothing: screenshot any permission prompt / error text.
+
+## How matching works now (Dec 12 — sequence-only, 2-word start, Sandeep's point)
+
+**No % any more.** The app does not wait for a % of the verse. It
+matches the exact words you chant, in order, inside the doha/shloka —
+the point is to bring you to that location so you can start chanting.
+
+- **2 distinctive words in a row = tentative follow.** The screen
+  moves to that verse, words light lighter-orange, status says
+  "(live — maybe)". It never locks on 2 words alone — the 3rd word
+  either confirms it or corrects it to the right verse.
+- **3 words in a row = strong follow.** A settled (final) result at
+  3 words locks the position.
+- **4 words in a row = confirmed.** As sure as it gets.
+- **What counts:** "content" words only. Repeated names and small
+  words do NOT count: Ram, Shri, Jai, Prabhu, Hanuman, Mata, and
+  little words like tav / mam / tehi / kar / ki / se / nahin / so / jo.
+  So chanting "Ram Ram Ram" can never match anything — it has zero
+  content words. Chanting just "परसा पुनि" (Doha 1) already moves
+  the screen to Doha 1, tentatively.
+- **Probability, not %:** instead of "% of the verse", the status
+  line now shows how rare your words are — e.g. "2-word sequence ·
+  unique in Sundarkand · very likely" or "in 7 of 343 verses ·
+  uncertain — keep chanting". It counts how many of the 343 verses
+  contain those exact words in order. The count is honest and
+  conservative: your position in the book narrows it further in
+  practice. How rare the words are, checked across all 343 verses:
+  2-word sequences are unique in 95.1% of cases (worst case one
+  sequence appears in 7 verses); 3-word sequences are unique in
+  99.6% (worst case 3 verses); 4-word sequences are unique in
+  99.98% — the only shared one is "पूँछी कुसल कुसल पद" (SK-168
+  and SK-171), which the closest-verse rule resolves.
+- **Fuzzy, not exact:** a word counts if it sounds close (Awadhi
+  spelling variants are tolerated), and one misheard/missed word in
+  the middle is allowed. Words out of order do NOT count.
+- **Still never backwards:** matches only move forward, never wrap
+  from the last verse to the first; a tentative 2-word guess can be
+  corrected forward (or back to the last confirmed verse) when the
+  3rd/4th word arrives; if a match drops, the screen stays on the
+  last matched verse. **Start anywhere (new, Dec 12, 2026):** if
+  nothing matches in the 8-verse forward window, all 343 verses are
+  scanned for a **3+ word sequence** (99.6% unique) — so chanting
+  from any verse in the Kand still finds it, still sequence-only,
+  never before the last confirmed verse. The status line now says how it matched,
+  e.g. "Doha 1 · 2-word sequence (maybe) (live)" or "Doha 1 ·
+  3-word sequence (strong)".
+
+**Try the fast test:** chant just "परसा पुनि" — two words — and
+the screen should already move to Doha 1, marked "(live — maybe)".
+Chant one more word ("कीन्ह") and it turns strong; chant the full
+first line and it locks.
+
+## Known limits (by design, not bugs)
+- Awadhi vs standard Hindi: the recogniser hears Hindi (hi-IN); Awadhi words are matched
+  fuzzily, but unusual pronunciations may not register — chant slowly and clearly.
+- Group chanting / background noise / music: recognition degrades; one voice, quiet room.
+- Chrome stops listening after ~60 s of continuous speech or a long pause and restarts
+  itself silently; a verse or two may need re-chanting after a long gap.
+- Live matching (Dec 12, 2026): in-progress (interim) speech now moves the
+  highlight, Now marker, progress label and scroll **while you chant** — no
+  need to stop the mic. **2 words in order** moves it tentatively
+  ("(live — maybe)"), **3 words** strong, **4 words** confirmed. There
+  is no % rule any more. If an interim match drops, the screen stays
+  on the last matched verse — it never un-scrolls or jumps back. The
+  highlight never jumps backward past a confirmed verse and never wraps
+  from the last verse to the first.
+- Karaoke word timing is recognition-based, not audio-synced: a word lights when
+  Google's recogniser reports it, which lags your voice by a beat — it will not
+  land exactly on the sung beat, and a misheard or skipped word may leave one word
+  unlit until the next words catch up (up to 2 skipped words are tolerated). A word
+  lights only in verse order; chanting a later word early will not light it.
+- No audio is recorded or uploaded by the app; recognition audio goes to Google's
+  servers (Chrome's Web Speech API), per Chrome's design.
+
+## Merged build (Dec 12, 2026) — what changed and how it was verified
+
+Three versions were merged into this one file: ours (sequence-only chant
+matching, karaoke, live interim follow) + the direct-upload fork (search/
+jump sheet, settings preview in More, state persistence, real-audio
+wiring, Kand loader, English meanings, service worker) + the zip-inner
+fork (an intermediate build of the same fork). Best of all three was
+kept; the full per-feature list is in the merge report.
+
+- **Embedded vs external data:** verses stay EMBEDDED in `index.html`
+  (zero-dependency launch), and `sundarkand.json` (with
+  `meaning_english` for all 343 verses) ships alongside as a separate
+  file. The app fetches it at startup to fill English meanings and for
+  the Kand loader / service worker; if the fetch fails, the app still
+  works — English falls back to Hindi with a note. No EN_A/EN_B map is
+  embedded in the JS (the JSON is the single source).
+- **Matching is still sequence-only, no % anywhere.** The uploaded
+  fork's `%` scorer (`scoreVerse`/`evalWindow`) was NOT ported. Its
+  global fallback was adapted to sequence matching (see above). The
+  phonetic normaliser was updated to the newer forks' version (strips
+  ऽः, nasal assimilation) plus a cache — and the uniqueness stats were
+  re-checked under it, Dec 12, 2026: identical to before — 2-word
+  95.1% unique (worst case 7 verses), 3-word 99.6% (worst 3), 4-word
+  1 shared pair (SK-168/SK-171, worst 2).
+- **Lab verification (Dec 12, 2026, jsdom + local HTTP server, 36/36
+  checks passed):** 343 verses render; search "10" → Doha 10, search
+  "परसा" → Doha 1, chip jumps; English fills from JSON and renders;
+  "Ram Ram Ram" never matches; 2 words interim → tentative move to
+  Doha 1; 3 words final → locks; 4-word chant of verse 201 from verse
+  9 jumps straight there (global fallback); backward jump past a
+  confirmed verse is blocked; Listen plays as a silent simulation
+  with no audio files (no crash, seek advances); state saves to
+  localStorage (night/size/speed/meaning/last verse/saved); Bal Kand
+  tap → graceful "not added yet" toast, stays on Sundar Kand;
+  `?mode=chant` opens chant mode. `node --check` clean on the app JS
+  and the service worker; manifest + `sundarkand.json` parse as JSON.
+- **Still to test on a real device:** everything in sections 1–4 above
+  (mic + live follow on iPhone Safari/Chrome, laptop Chrome, Android),
+  plus sections 5–6 (search sheet, install/offline, English meanings,
+  state restore after reload). The lab checks prove the code paths;
+  only a real microphone proves the recognition.
