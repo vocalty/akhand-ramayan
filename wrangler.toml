@@ -1,0 +1,13 @@
+# Ramayan PWA — Cloudflare Worker (Static Assets)
+# Site: https://fragrant-term-c9fb.newssandeep.workers.dev/
+# Account: newssandeep@gmail.com (ID ef7c5f65c12cc05fbc4ff3c103a7bad1)
+# No secrets or tokens in this file. Login is done by the user
+# with `npx wrangler login` (see docs/DEPLOY.md).
+# Layout & naming rules: see README.md and STRUCTURE.md.
+
+name = "fragrant-term-c9fb"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./"
+not_found_handling = "none"
