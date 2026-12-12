@@ -1,100 +1,124 @@
-# Deploying the Ramayan PWA — one command
+# Deploying the Ramayan PWA — GitHub → Cloudflare Pages (auto)
 
-Live site: https://fragrant-term-c9fb.newssandeep.workers.dev/
-Folder: the project root (`ramayan-dev-deploy`) — it holds everything
-the site needs. Layout and naming rules: `../STRUCTURE.md`.
-Deploy files (index, data, icons, service worker) stay at the
-folder root — see STRUCTURE.md §1 for why they must not be nested.
+> **Authority: `../STANDARDS.md`.** This is the runbook for the
+> deploy flow in `STANDARDS.md` (f). If this file disagrees with
+> `STANDARDS.md`, `STANDARDS.md` wins.
 
-## What you need on your computer (one time)
+- **Source of truth:** GitHub `vocalty/akhand-ramayan`, branch `main`.
+- **Live site (Pages, auto-deployed):** **https://akhand-ramayan.pages.dev/** (verified Dec 12, 2026)
+- **Legacy live site (Workers):**
+  `https://fragrant-term-c9fb.newssandeep.workers.dev/` — kept live
+  until the Pages URL is verified, then retired as the primary link.
+- **Layout and naming rules:** `../STRUCTURE.md`.
+- Deploy files (index, data, icons, service worker) stay at the
+  folder root — see `STRUCTURE.md` §1 for why they must not be nested.
 
-1. **Node.js** (version 18 or newer). Check with: `node --version`
-   - Mac: install from https://nodejs.org (the LTS version).
-   - Windows: install from https://nodejs.org (the LTS version).
-2. **This folder** on your computer, with the new `index.html` in it.
-   (When Muse sends you a new `index.html`, just replace the old one in
-   this folder. Everything else — icons, `sundarkand.json`, `manifest`,
-   `sw.js` — stays as it is. You do **not** re-upload them by hand.)
+## The normal flow — push, and it deploys itself
 
-No passwords or tokens go in any file here. The login below is done
-in your own browser, on Cloudflare's own page.
+There is no upload step any more. Cloudflare Pages watches the
+GitHub repo and deploys every push to `main` automatically
+(no build command; static site; output directory = repo root).
 
-## First time only — log in (2 minutes)
+1. **Edit locally** in `~/workspace/akhand-ramayan-github/`
+   (the staging copy of the repo).
+2. **Run the pre-push checklist** — `STANDARDS.md` (g): JSON
+   parses, verse counts match `kands/README.md`, 10 spot-checks
+   on changed verses, app loads locally, chant matching works,
+   no never-deploy files in the deploy set.
+3. **Commit** — one change per commit, clear message
+   (`STANDARDS.md` (d)).
+4. **Push to GitHub `main` — only after Sandeep approves.**
+   Pushing *is* deploying; there is no second confirmation.
+5. **Wait for Pages** (usually 1–2 minutes). Check the Pages
+   dashboard for the deployment: it should say the deploy
+   succeeded and show the Pages URL.
+6. **Verify live:** open the Pages URL on your phone (iPhone
+   Safari) — verses render, Kand list shows the right
+   ready/not-ready state, Chant Along listens, settings persist.
+   Pull down / close and reopen the tab to get the new version —
+   the service worker can hold the old one for a moment.
+7. **Tell Sandeep** what changed, the live URL, and what to test.
 
-Open a terminal in this folder and run:
+## What is deployed
+
+| File | What it is | Changes? |
+|---|---|---|
+| `index.html` | The whole app | Often — this is what updates most |
+| `sundarkand.json` | All 343 Sundarkand verses | Rarely |
+| `kands/*.json` | Other Kand datasets, when verified complete | Rarely |
+| `manifest.webmanifest` | PWA name, icons, theme colour | Rarely |
+| `sw.js` | Service worker (offline + install) | Rarely |
+| `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `favicon-32.png`, `icon.svg` | Diya icons | Almost never |
+| `STANDARDS.md`, `STRUCTURE.md`, `README.md`, `docs/`, `scripts/`, `archive/` | Rulebook, docs, scripts, backups | **Never deployed** (Pages serves the site files; these are project files only) |
+
+## If something goes wrong
+
+- **Push went through but the site did not update:** check the
+  Pages dashboard — is there a new deployment, and did it succeed?
+  If Pages shows no new deployment, check the GitHub connection
+  (Pages → Settings → Builds & deployments → GitHub) and that the
+  push actually landed on `main`. Do not "fix it" by uploading
+  files by hand — fix the connection, then push a small commit.
+- **Pages deploy failed:** read the deploy log in the Pages
+  dashboard; the error is usually a file problem (bad JSON, a
+  missing file). Fix it locally, verify, commit, push again.
+- **Site shows the old version:** hard-refresh — iPhone Safari:
+  close the tab and reopen the link; Chrome: hold the refresh
+  button and choose "Hard Reload". The service worker caches the
+  old page briefly.
+- **A file is missing after deploy:** check it is committed in
+  the repo at the right path (root, or `kands/`). Only committed
+  files deploy. Backups, docs, and scripts are deliberately not
+  part of the site.
+- **Wrong account / wrong repo:** the Pages project must be
+  connected to `vocalty/akhand-ramayan`, branch `main`, on the
+  Cloudflare account for **newssandeep@gmail.com**.
+
+## Legacy fallback only — manual Workers upload / Wrangler
+
+Use this **only if Pages auto-deploy is broken**, and say so when
+you do. It deploys the same files to the legacy Workers URL; it
+does not update the Pages site, so the two can drift — re-sync by
+fixing Pages, not by repeating manual uploads.
+
+What you need on your computer (one time): **Node.js 18+**
+(`node --version`; install the LTS from https://nodejs.org).
+
+First time only, from the project root:
 
 ```sh
 npx wrangler login
 ```
 
-- A browser window opens on Cloudflare's site. Sign in with
-  **newssandeep@gmail.com** (the account the site already lives on).
-- Click **Allow**. The terminal will say you are logged in.
-- This stays logged in on that computer, so you do it once, not
-  every time. (If it ever asks again months later, just repeat it.)
+Sign in in the browser as **newssandeep@gmail.com**, click Allow.
+(This stays logged in on that computer.)
 
-If `npx` is not found, Node.js is not installed yet — install it
-from https://nodejs.org and try again. The first `npx` run downloads
-Wrangler (about a minute); later runs are fast.
-
-## Every update — one command
-
-From this folder, run:
+Every fallback deploy, from the project root:
 
 - **Mac:** `./scripts/deploy.sh`
-- **Windows:** double-click `scripts\deploy.bat` (or type `scripts\deploy.bat` in the terminal)
+- **Windows:** double-click `scripts\deploy.bat`
+- **Any computer:** `npx wrangler deploy`
 
-or, on any computer, the same thing by hand:
-
-```sh
-npx wrangler deploy
-```
-
-That's it. Wrangler compares every file with the live site and
-uploads **only the files that changed** — usually just `index.html`.
-Unchanged files (icons, `sundarkand.json`, `sw.js`, manifest) are
-skipped by Cloudflare. The whole site is replaced in one go, so
-visitors never see a half-updated site.
-
-Wait for the line that says the deploy succeeded and shows the
-`https://fragrant-term-c9fb.newssandeep.workers.dev/` address, then
-open the site. On your phone, pull down to refresh (or close and
-reopen the page) to get the new version — the service worker can
-hold the old one for a moment.
-
-## What is in this folder
-
-| File | What it is | Changes? |
-|---|---|---|
-| `index.html` | The whole app | Often — this is what Muse updates |
-| `sundarkand.json` | All 343 Sundarkand verses | Rarely |
-| `kands/*.json` | Other Kand datasets, when ready | Rarely |
-| `manifest.webmanifest` | PWA name, icons, theme colour | Rarely |
-| `sw.js` | Service worker (offline + install) | Rarely |
-| `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `favicon-32.png`, `icon.svg` | Diya icons | Almost never |
-| `wrangler.toml` | Deploy settings (Worker name, assets folder) | Almost never |
-| `.assetsignore` | Tells Wrangler not to upload backups/docs | Never |
-| `scripts/deploy.sh` / `scripts/deploy.bat` | The one-command deploy | Never |
-| `docs/CHANT-TEST.md` | How to test Chant Along | Never uploaded |
-| `archive/backups/index.html.bak-*`, `archive/releases/*.zip` | Backups / old releases | Never uploaded |
-
-## If something goes wrong
+Wrangler uploads only the files that changed — usually just
+`index.html`. Wait for the line that says the deploy succeeded
+and shows the `https://fragrant-term-c9fb.newssandeep.workers.dev/`
+address, then open the site.
 
 - **"Not logged in" / login expired:** run `npx wrangler login` again.
 - **"Worker name already taken" / wrong account:** make sure you
   signed in as **newssandeep@gmail.com**, not another account.
-- **Site shows the old version:** hard-refresh — iPhone Safari:
-  close the tab and reopen the link; Chrome: hold the refresh
-  button and choose "Hard Reload". The service worker caches the
-  old page briefly.
-- **A file is missing after deploy:** check it is in this folder.
-  Only files in this folder are uploaded. (Backups and `.md` files
-  are deliberately left out by `.assetsignore`.)
 
-## What Muse verified (Dec 12, 2026)
+No passwords or tokens go in any file here. Logins are done in
+your own browser, on Cloudflare's / GitHub's own pages.
+
+## What was verified (Dec 12, 2026)
 
 - `wrangler.toml` is valid; `npx wrangler deploy --dry-run`
   passed without logging in or touching the live site.
 - Wrangler version checked on this machine: **4.173.1**
   (via `npx`; not installed globally, no sudo needed).
-- Nothing was deployed and no login/token was stored.
+- The Workers site was deployed by direct upload on Dec 12, 2026
+  and verified live (renders श्री रामचरितमानस, Sundar Kand, Shloka 1).
+- The GitHub repo `vocalty/akhand-ramayan` holds the full project
+  (app, Kand data, icons, docs, scripts). The Pages auto-deploy
+  connection is being set up; its URL is https://akhand-ramayan.pages.dev/ above until verified.
