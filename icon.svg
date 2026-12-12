@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="38%" r="52%">
+      <stop offset="0%" stop-color="#fff7ed"/>
+      <stop offset="65%" stop-color="#ffedd5"/>
+      <stop offset="100%" stop-color="#fed7aa"/>
+    </radialGradient>
+    <linearGradient id="flame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="55%" stop-color="#fb923c"/>
+      <stop offset="100%" stop-color="#ea580c"/>
+    </linearGradient>
+    <linearGradient id="bowl" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f97316"/>
+      <stop offset="100%" stop-color="#c2410c"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#glow)"/>
+  <circle cx="256" cy="186" r="118" fill="#fb923c" opacity="0.16"/>
+  <path d="M256 76c44 64 68 104 68 144a68 68 0 1 1-136 0c0-40 24-80 68-144z" fill="url(#flame)"/>
+  <path d="M256 140c21 30 32 50 32 70a32 32 0 1 1-64 0c0-20 11-40 32-70z" fill="#fef08a"/>
+  <path d="M88 308h336c0 72-72 118-168 118S88 380 88 308z" fill="url(#bowl)"/>
+  <rect x="168" y="438" width="176" height="24" rx="12" fill="#ea580c"/>
+</svg>
