@@ -88,8 +88,9 @@ main{flex:1;display:flex;min-height:0;max-width:1100px;width:100%;margin:0 auto}
 body.night .mode-btn{color:#fdba74}
 .mode-btn.active{background:var(--maroon);color:#fff;box-shadow:0 2px 8px rgba(124,45,18,.35)}
 .control-bar select{font:inherit;font-weight:700;font-size:13.5px;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:999px;padding:7px 12px;min-height:38px;white-space:nowrap}
-body.chanting .kand-chips{display:none}
-body.chanting .time-row{display:none}
+/* Kand chips and the time row stay visible while chanting (Dec 12):
+   the main screen layout is the same in Listen and Chant Along — only
+   the chant bar (live status) is added on top. */
 .chant-line{display:none;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--maroon2);padding:2px 0 5px;min-height:30px}
 body.chanting .chant-line{display:flex}
 .chant-detail{display:none;font-size:12.5px;line-height:1.5;color:var(--muted);padding:0 0 6px;font-weight:600}
@@ -133,21 +134,27 @@ body.night .pbtn.ghosty{color:#fdba74}
 .verse-meta span:last-child{color:var(--muted);letter-spacing:0;text-transform:none;font-weight:600}
 .verse.active .verse-meta span:last-child{color:var(--saffron)}
 .awadhi{font-family:"Noto Serif Devanagari",serif;font-weight:600;line-height:1.65;text-align:center}
-/* Karaoke per-word highlighting (Chant Along, Dec 12 2026). Words are
-   wrapped in .kw spans by awadhiWordsHTML(). Only the active verse in
-   chant mode is ever lit: upcoming words dim, sung words go orange/bold,
-   in-progress (interim) words get the lighter tentative shade. */
+/* Karaoke per-word highlighting (Chant Along, Dec 12 2026; unified with
+   Listen mode, Dec 12 2026). Words are wrapped in .kw spans by
+   awadhiWordsHTML() in the MAIN verse list, in both modes — there is no
+   separate chant panel. The lit styles below are shared: a heard word
+   lights up orange/bold (.sung) or light-orange while in progress
+   (.tent) wherever it is set, so chanting and listening render the
+   verse exactly the same way. Only the dimming of upcoming words is
+   chant-only: in Listen mode nothing is lit yet, so dimming would wash
+   the whole verse out. */
 .awadhi .kw{border-radius:5px;padding:0 1px;transition:background .1s ease,color .1s ease,opacity .1s ease}
 body.chanting .verse.active .awadhi .kw{opacity:.5}
-body.chanting .verse.active .awadhi .kw.sung{opacity:1;color:#c2410c;font-weight:800;background:#ffe3c2}
-body.chanting .verse.active .awadhi .kw.tent{opacity:.92;color:#ea580c;background:#fff1e6}
-body.night.chanting .verse.active .awadhi .kw.sung{color:#fdba74;background:#5a3410}
-body.night.chanting .verse.active .awadhi .kw.tent{color:#fb923c;background:#4a2a12}
-/* Current verse prominent while chanting: larger type, roomier card, so a
-   leader glancing at the phone can read it at a distance. --aw is the
+.verse.active .awadhi .kw.sung{opacity:1;color:#c2410c;font-weight:800;background:#ffe3c2}
+.verse.active .awadhi .kw.tent{opacity:.92;color:#ea580c;background:#fff1e6}
+body.night .verse.active .awadhi .kw.sung{color:#fdba74;background:#5a3410}
+body.night .verse.active .awadhi .kw.tent{color:#fb923c;background:#4a2a12}
+/* Current verse prominent in BOTH modes: larger type, roomier card, so a
+   leader glancing at the phone can read it at a distance — the current
+   verse is larger/centred whether listening or chanting. --aw is the
    user's chosen verse font size (set inline by buildVerses/cycleFont). */
-body.chanting .verse.active{padding:46px 18px 22px;box-shadow:0 8px 28px rgba(234,88,12,.28)}
-body.chanting .verse.active .awadhi{font-size:calc(var(--aw,23px)*1.35) !important;line-height:1.8}
+.verse.active{padding:46px 18px 22px;box-shadow:0 8px 28px rgba(234,88,12,.28)}
+.verse.active .awadhi{font-size:calc(var(--aw,23px)*1.35) !important;line-height:1.8}
 .meaning,.translit{margin-top:6px;padding-top:7px;border-top:1px dashed var(--line);font-size:17px;line-height:1.62;color:var(--muted);text-align:center}
 .translit{font-style:italic}
 .bmk{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
@@ -588,7 +595,7 @@ header,.top-stack,.bottom-stack,.tabbar,.player,.control-bar,.chip,.mode-btn{-we
 .awadhi,.meaning,.translit{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 /* Faster, snappier chant visuals */
 body{transition:background .12s ease,color .2s ease}
-body.chanting .verse{transition-duration:.08s}
+.verse{transition-duration:.08s} /* same snappy verse transitions in Listen and Chant Along */
 /* Instant "I hear you" glow from the very first sound / word, before a verse lock */
 body.chanting.chant-hearing:not(.chant-locked){background:radial-gradient(circle at 50% 42%,rgba(234,88,12,.13),transparent 72%),#fff8f0}
 body.night.chanting.chant-hearing:not(.chant-locked){background:radial-gradient(circle at 50% 42%,rgba(234,88,12,.16),transparent 72%),#1d1008}
@@ -1028,7 +1035,7 @@ function extraHTML(v){
 }
 /* Karaoke: wrap each Devanagari word in a .kw span so it can light up
    as it is sung. The split mirrors normWords() exactly (same word count
-   and order — verified against all 343 verses), but punctuation stays
+   and order — verified against Sundarkand's 343 verses), but punctuation stays
    visible, attached to the word before it (e.g. "बार-बार" -> "बार-" +
    "बार", "प्रनाम।" stays one span). */
 function awadhiWordsHTML(t){
@@ -1085,7 +1092,7 @@ function updateActive(scroll){
       if(prevActive){prevActive.classList.remove("active","just-switched");var pm=prevActive.querySelector(".verse-meta span:last-child");if(pm)pm.textContent="Tap to play from here"}
       targetNode.classList.add("active");
       var nm=targetNode.querySelector(".verse-meta span:last-child");if(nm)nm.textContent="● Now";
-      if(chantMode){targetNode.classList.remove("just-switched");void targetNode.offsetWidth;targetNode.classList.add("just-switched");setTimeout(function(){targetNode.classList.remove("just-switched")},420)}
+      targetNode.classList.remove("just-switched");void targetNode.offsetWidth;targetNode.classList.add("just-switched");setTimeout(function(){targetNode.classList.remove("just-switched")},420) /* flash on verse advance, Listen and Chant alike */
     }
   }else{
     $("verses").querySelectorAll(".verse").forEach(function(n,i){
@@ -1116,7 +1123,7 @@ function updateProgress(){
   var pl=$("previewLabel");
   if(pl)pl.textContent="· "+KANDS[currentKand]+" • "+VERSES[idx].type;
   var cv=$("chantVerse");
-  if(cv)cv.textContent=VERSES[idx].type;
+  if(cv)cv.textContent=KANDS[currentKand]+" · "+VERSES[idx].type; /* chant bar names its Kand */
 }
 function pickBehavior(dist){
   if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)return "auto";
@@ -1319,6 +1326,17 @@ function applyKandData(i,list,targetIdx){
   idx=(typeof targetIdx==="number"&&targetIdx>=0&&targetIdx<VERSES.length)?targetIdx:0;
   updateJumpScope();
   SEQ_COUNT_CACHE={}; /* rarity counts are per-Kand; a Kand switch invalidates them */
+  if(chantMode){
+    /* Chant Along follows the Kand, not just Sundarkand (Dec 12):
+       reset the chant state to the new Kand's verse list so the
+       2/3/4-word sequence matching, karaoke highlight and follow
+       start fresh here; recognition keeps listening on the new Kand. */
+    chantWordConfirmed=0;chantWordTentative=0;chantWordVerse=0;
+    chantLiveTentative=false;chantTentativeFrom=0;chantFinal="";
+    chantLastScore=0;chantLastHeard="";
+    var chh=$("chantHeard");if(chh)chh.textContent="—";
+    chantSay("Tap mic to chant · "+KANDS[i]+" · tap a verse to resync.");
+  }
   setChrome(false,false);
   buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();
   saveState();
@@ -1348,7 +1366,7 @@ function pickKand(i,targetIdx){
     applyKandData(i,norm,targetIdx); /* toasts "Loaded <Kand>" itself */
     return true;
   }).catch(function(){
-    toast(KANDS[i]+" data ("+url+") is not added yet — Sundar Kand is ready.");
+    toast(KANDS[i]+" data ("+url+") is not added yet — pick another Kand that is ready.");
     return false;
   });
 }
@@ -1396,6 +1414,7 @@ function switchTab(name){
     t.classList.toggle("active",t.getAttribute("data-tab")===name);
   });
   document.body.classList.toggle("settings-open",name==="more");
+  if(name==="more")markOverlayOpened("settings");
   setChrome(false,false);
   if(isMobile()&&name!=="listen"){window.scrollTo(0,0);lastScrollY=0}
   if(name==="listen")setTimeout(measureChrome,420);
@@ -1558,6 +1577,7 @@ function removeDownload(kind,id){
   toast(dlLabel(kind,id)+" removed from this device.");
 }
 function openOfflineSheet(kind,id){
+  markOverlayOpened("offline");
   sheetTarget={kind:kind,id:id};
   $("offlineSheet").hidden=false;
   paintSheet();
@@ -1619,6 +1639,11 @@ function stopChant(silent){
   if(!silent){setChrome(false,false);chantSay("Not listening — tap the mic to chant. Your place: "+VERSES[idx].type+".");}
 }
 function setMode(mode,autoMic){
+  if(mode==="chant"&&(!VERSES||!VERSES.length)){
+    /* No data for this Kand yet: graceful "not added yet", never a crash. */
+    toast(KANDS[currentKand]+" data is not added yet — pick a Kand that is ready.");
+    return;
+  }
   chantMode=(mode==="chant");
   $("modeListenBtn").classList.toggle("active",!chantMode);
   $("modeChantBtn").classList.toggle("active",chantMode);
@@ -1627,7 +1652,7 @@ function setMode(mode,autoMic){
   document.body.classList.toggle("chanting",chantMode);
   if(chantMode){
     pause();switchTab("listen");setChrome(false,false);
-    chantSay("Tap mic to chant · tap a verse to resync.");
+    chantSay("Tap mic to chant · "+KANDS[currentKand]+" · tap a verse to resync.");
     if(autoMic)startMic();
   }else{stopChant(true);setChrome(false,false);setTimeout(measureChrome,420)}
   setTimeout(scrollActive,80);
@@ -1707,7 +1732,7 @@ function wordProgress(heard,verseWords,start){
      recogniser junk words in between — but the run only grows when
      the next match is close behind the last one, so out-of-order
      words do NOT build a run.
-   - Collision check, Dec 12, 2026, over all 343 verses (same
+   - Collision check, Dec 12, 2026, over all 343 verses of Sundarkand (same
      stopwords + phonetic normalisation, same subsequence-with-gaps
      rule the probability display uses): 2-word: 4,746 distinct
      sequences, 233 shared by 2+ verses (4.9%; 4,513 — 95.1% —
@@ -1720,10 +1745,12 @@ function wordProgress(heard,verseWords,start){
      content words (median 16). So 2 words is a good guess, 3 is
      nearly certain, 4 is certain — that is why the tiers exist.
    - Probability shown is rarity, not % of the verse: for the
-     matched word sequence, seqVerseCount() counts how many of the
-     343 verses contain those exact words in order (same gap
-     rule). 1 of 343 = very likely; 2–3 of 343 = maybe, the next
-     word settles it; more = uncertain. The forward window and
+     matched word sequence, seqVerseCount() counts how many verses of
+     the current Kand contain those exact words in order (same gap
+     rule). 1 of the Kand = very likely; 2–3 = maybe, the next
+     word settles it; more = uncertain. (The 2/3/4 tiers and their
+     uniqueness figures were measured on Sundarkand; rarity itself is
+     recomputed per Kand at runtime.) The forward window and
      your current position narrow it further in practice, so the
      count is a conservative (honest) figure. */
 var STOPWORDS=["राम","श्री","जय","ॐ","प्रभु","रघुपति","रघुबीर","रघुनाथ","सीता","जानकी","हनुमान","हनूमान","कपि","माता","जननी","मातु","तव","मम","तेहि","तेही","कें","कर","की","का","को","से","में","पर","अरु","और","नहिं","नहीं","न","सो","जो","जब","तब","अब","कह","कहि","कहेउ","सुनु","सुनि","भयउ","भई","है","हैं","था","थी","एक","अस","यह","वह","तुम्ह","तोहि","मोहि","मो","जनि","कछु","कहँ","कहाँ","बिनु","बिना","सब","सकल"];
@@ -1749,11 +1776,11 @@ function seqRunDetail(heard,verseWords){
   return {run:bestRun,words:bestWords};
 }
 function seqRun(heard,verseWords){return seqRunDetail(heard,verseWords).run}
-/* How many of the 343 verses contain these exact (phon-normalised)
+/* How many verses of the current Kand contain these exact (phon-normalised)
    content words in order, allowing the same <=2 skipped verse words
    between steps as seqRunDetail? Used for the honest probability
-   display: 1 of 343 = unique, 2–3 = shared, more = common. */
-var SEQ_COUNT_CACHE={}; /* seqVerseCount scans all 343 verses; interim
+   display: 1 of the Kand = unique, 2–3 = shared, more = common. */
+var SEQ_COUNT_CACHE={}; /* seqVerseCount scans all verses of the current Kand; interim
    results repeat the same sequences constantly, so cache by sequence. */
 function seqVerseCount(words){
   if(!words||words.length<2)return VERSES.length;
@@ -1786,7 +1813,7 @@ function seqVerseCount(words){
 function probLabel(run,count){
   if(run<2||!count)return "—";
   var total=VERSES.length;
-  if(count<=1)return run+"-word sequence · unique in Sundarkand · very likely";
+  if(count<=1)return run+"-word sequence · unique in "+KANDS[currentKand]+" · very likely";
   if(count===2)return run+"-word sequence · in 2 of "+total+" verses · likely — next word settles it";
   if(count===3)return run+"-word sequence · in 3 of "+total+" verses · maybe — next word settles it";
   return run+"-word sequence · in "+count+" of "+total+" verses · uncertain — keep chanting";
@@ -1835,7 +1862,7 @@ function chantStatus(heard){
 /* --- Live interim matching (Dec 12, 2026; sequence rule added same day) ---
    PRIMARY rule: a 4+ consecutive content-word SEQUENCE in verse order
    matches, regardless of % (see seqRun / STOPWORDS above — 0 collisions
-   across all 343 verses). FALLBACK: % of verse words heard, live 20% /
+   across all 343 verses of Sundarkand, where the rule was first validated). FALLBACK: % of verse words heard, live 20% /
    final 25%, only with >=4 content words heard, for fragmented
    recognition where no 4-run forms.
    - Interim (in-progress) speech is matched on EVERY interim result,
@@ -1863,10 +1890,11 @@ function chantStatus(heard){
      stays on screen (no un-scroll, no rewind).
    - Never wraps last -> first (window is forward-only).
    - Global fallback: if nothing matches in the forward window, all
-     343 verses are scanned for a 3+ word sequence (99.6% unique),
+     verses of the current Kand are scanned for a 3+ word sequence,
      so chanting from anywhere in the Kand still finds its verse —
      still sequence-only, never before the last confirmed verse. */
 function matchHeard(text,isFinal){
+  if(!VERSES||!VERSES.length)return; /* no data for this Kand yet — nothing to match */
   var heard=normWords(text);if(!heard.length)return;
   markHearing();
   var heardContent=contentWords(heard).length;
@@ -1899,8 +1927,8 @@ function matchHeard(text,isFinal){
   }
   if(best<0){
     /* Global fallback (adapted from the uploaded fork, sequence-only):
-       starting anywhere in Sundar Kand, or jumped ahead more than the
-       8-verse forward window. Scan all 343 verses for a sequence run —
+       starting anywhere in the current Kand, or jumped ahead more than the
+       8-verse forward window. Scan all verses of the current Kand for a sequence run —
        but demand 3+ words (99.6% unique across the Kand; a 2-word
        sequence is shared by 2+ verses 4.9% of the time, too weak to
        jump the whole book on). Never before the last confirmed verse,
@@ -1973,7 +2001,16 @@ function matchHeard(text,isFinal){
       chantFinal="";
     }
     updateActive(true);
-    if(!isFinal){
+    if(isFinal){
+      /* Final result that moved us here: light the matched words on
+         the NEW verse as confirmed (solid orange) in the main list.
+         Without this, a jump on a final result alone left the new
+         verse unlit — the heard words were only ever painted when
+         an interim result had lit them tentatively first. */
+      chantWordConfirmed=wordProgress(heard,normWords(VERSES[idx].awadhi),0);
+      chantWordTentative=chantWordConfirmed;
+      paintWords();
+    }else{
       chantWordTentative=wordProgress(heard,normWords(VERSES[idx].awadhi),0);
       paintWords();
     }
@@ -1986,7 +2023,16 @@ function matchHeard(text,isFinal){
     chantLiveTentative=!isFinal;
     if(isFinal&&bestSeq>=3){chantLiveTentative=false;chantTentativeFrom=idx;chantFinal=""}
     updateActive(true);
-    if(!isFinal){
+    if(isFinal){
+      /* Final result that moved us here: light the matched words on
+         the NEW verse as confirmed (solid orange) in the main list.
+         Without this, a jump on a final result alone left the new
+         verse unlit — the heard words were only ever painted when
+         an interim result had lit them tentatively first. */
+      chantWordConfirmed=wordProgress(heard,normWords(VERSES[idx].awadhi),0);
+      chantWordTentative=chantWordConfirmed;
+      paintWords();
+    }else{
       chantWordTentative=wordProgress(heard,normWords(VERSES[idx].awadhi),0);
       paintWords();
     }
@@ -2189,7 +2235,7 @@ function toggleStrip(which){
     if(currentTab!=="listen")switchTab("listen");
     setChrome(false,(playing||chantListening)?true:false);
     measureChrome();
-    el.hidden=false;stripOpenedAt=Date.now();syncStripState(false);
+    el.hidden=false;stripOpenedAt=Date.now();markOverlayOpened("strip");syncStripState(false);
     setActiveTab(which);
     if(which==="kands"){
       var tile=$("kandStripRow").children[currentKand];
@@ -2205,11 +2251,38 @@ document.querySelectorAll(".tabbar .tab").forEach(function(t){
     else{closeStrips(true);switchTab(name)}
   });
 });
+/* --- Backdrop-click close (Dec 12, app-like behaviour) ---
+   ONE shared helper for every popup/modal: Settings sheet, Search/Jump
+   dialog, Kands/Saved strips, Save-for-later popup, Offline sheet.
+   Tapping/clicking the dimmed backdrop outside the highlighted box
+   closes the window — no X tap needed. The X/back button still works.
+   - Guard: clicks within 350ms of opening are ignored (the tap that
+     opened it must not close it again).
+   - Clicks inside the box, on its trigger button, or on a functional
+     control (tab bar, sidebar, header) do NOT close it.
+   - Scrollbar clicks land on the box itself, so closest(keepSel)
+     matches and they do NOT close it either.
+   Usage: backdropClickOutside(ev, "jump", "#jumpSheet,#searchBtn") */
+var overlayOpenedAt={};
+function markOverlayOpened(key){overlayOpenedAt[key]=Date.now();}
+function backdropClickOutside(ev,key,keepSel){
+  if(Date.now()-(overlayOpenedAt[key]||0)<350)return false;
+  if(ev.target&&ev.target.closest&&ev.target.closest(keepSel))return false;
+  return true;
+}
 document.addEventListener("click",function(ev){
-  if(Date.now()-stripOpenedAt<350)return;
   if($("kandStrip").hidden&&$("savedStrip").hidden)return;
-  if(ev.target.closest&&ev.target.closest(".strip,.tabbar,.save-popup"))return;
+  if(!backdropClickOutside(ev,"strip",".strip,.tabbar,.save-popup"))return;
   closeStrips();
+});
+/* Settings sheet: same backdrop rule — tap the dimmed area outside
+   #paneMore to go back to the previous tab. The sheet's own back/X
+   buttons, the diya button, the tab bar, the sidebar and the header
+   are functional controls, not backdrop. */
+document.addEventListener("click",function(ev){
+  if(!document.body.classList.contains("settings-open"))return;
+  if(!backdropClickOutside(ev,"settings","#paneMore,#diyaBtn,.tabbar,.sidebar,header"))return;
+  switchTab(prevTab==="more"?"listen":prevTab);
 });
 var seek=$("seek");
 seek.addEventListener("input",function(){
@@ -2264,7 +2337,7 @@ window.addEventListener("appinstalled",function(){deferredInstall=null;toast("�
 if(IS_STANDALONE)$("moreInstallBtn").style.display="none";
 var saveChannel="email",saveOpenedAt=0;
 function openSavePopup(){
-  saveOpenedAt=Date.now();
+  saveOpenedAt=Date.now();markOverlayOpened("save");
   $("savePopup").hidden=false;
   if(currentTab!=="more")setChrome(false,(playing||chantListening)?true:false);
 }
@@ -2305,8 +2378,9 @@ $("saveVerifyBtn").addEventListener("click",function(){
 });
 document.addEventListener("click",function(ev){
   var pop=$("savePopup");
-  if(pop.hidden||Date.now()-saveOpenedAt<350)return;
-  if(!pop.contains(ev.target))closeSavePopup();
+  if(pop.hidden)return;
+  if(!backdropClickOutside(ev,"save","#savePopup"))return;
+  closeSavePopup();
 });
 $("offlineCloseBtn").addEventListener("click",closeOfflineSheet);
 $("offlineActionBtn").addEventListener("click",function(){
@@ -2319,7 +2393,7 @@ $("offlineActionBtn").addEventListener("click",function(){
 document.addEventListener("click",function(ev){
   var sheet=$("offlineSheet");
   if(sheet.hidden)return;
-  if(ev.target.closest&&ev.target.closest(".offline-sheet,.dl-btn,.kand-dl,#offlineBtn,#moreOfflineBtn"))return;
+  if(!backdropClickOutside(ev,"offline",".offline-sheet,.dl-btn,.kand-dl,#offlineBtn,#moreOfflineBtn"))return;
   closeOfflineSheet();
 });
 window.addEventListener("offline",function(){
@@ -2441,7 +2515,7 @@ function renderJumpList(q){
 }
 var jumpOpenedAt=0;
 function openJumpSheet(){
-  closeStrips(true);jumpOpenedAt=Date.now();
+  closeStrips(true);jumpOpenedAt=Date.now();markOverlayOpened("jump");
   $("jumpSheet").hidden=false;updateJumpScope();buildJumpChips();renderJumpList($("jumpInput").value);
   setTimeout(function(){try{$("jumpInput").focus()}catch(e){}},40);
 }
@@ -2451,10 +2525,11 @@ $("jumpCloseBtn").addEventListener("click",closeJumpSheet);
 $("jumpInput").addEventListener("input",function(){renderJumpList(this.value)});
 document.addEventListener("click",function(ev){
   var js=$("jumpSheet");
-  if(js.hidden||Date.now()-jumpOpenedAt<300)return;
-  if(!js.contains(ev.target))closeJumpSheet();
+  if(js.hidden)return;
+  if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
+  closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},VERSES:VERSES,chantUnsupportedMsg:chantUnsupportedMsg};
+window.__chantTest={matchHeard:matchHeard,seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
 KAND_CACHE[4]=VERSES;
 loadState();
 buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();measureChrome();
