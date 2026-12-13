@@ -1312,6 +1312,7 @@ function jumpTo(i){
   if(currentTab==="more")return;
   if(chantMode){
     chantFinal="";chantLastScore=0;chantLiveTentative=false;chantConfident=false;
+    chantTentativeFrom=idx; /* tap-to-resync: the tapped verse IS the confirmed position — the global scan must not keep skipping everything before the old anchor */
     var rh=$("chantHeard");if(rh)rh.textContent=""; /* resync: fresh utterance, bar visible again */
     updateHeardBar();
     resetWordState(); /* tap-to-resync restarts the word highlight too */
@@ -1337,13 +1338,19 @@ function applyKandData(i,list,targetIdx){
   idx=(typeof targetIdx==="number"&&targetIdx>=0&&targetIdx<VERSES.length)?targetIdx:0;
   updateJumpScope();
   SEQ_COUNT_CACHE={}; /* rarity counts are per-Kand; a Kand switch invalidates them */
+  /* The loaded verse IS the confirmed position: reset the tentative
+     anchor unconditionally (Dec 12, resync fix) — it used to live
+     only inside the chantMode block, so after a Kand load or a
+     tap-to-resync the global scan kept skipping everything before
+     the OLD anchor and could never find a verse behind it. */
+  chantTentativeFrom=idx;chantLiveTentative=false;
   if(chantMode){
     /* Chant Along follows the Kand, not just Sundarkand (Dec 12):
        reset the chant state to the new Kand's verse list so the
        2/3/4-word sequence matching, karaoke highlight and follow
        start fresh here; recognition keeps listening on the new Kand. */
     chantWordConfirmed=0;chantWordTentative=0;chantWordVerse=0;
-    chantLiveTentative=false;chantTentativeFrom=0;chantFinal="";
+    chantLiveTentative=false;chantTentativeFrom=idx;chantFinal="";
     chantLastScore=0;chantLastHeard="";chantConfident=false;
     var chh=$("chantHeard");if(chh)chh.textContent=""; /* no "--" placeholder */
     updateHeardBar(); /* Kand switch drops any confident match: show the bar again */
@@ -1639,12 +1646,14 @@ function toast(msg){
 }
 function stopChant(silent){
   chantListening=false;chantFinal="";chantLastScore=0;chantLastHeard="";chantLiveTentative=false;chantConfident=false;
+  chantTentativeFrom=idx; /* stopping (re)anchors the confirmed position at the current verse */
   clearChantWatchdog();
   var hh=$("chantHeard");if(hh)hh.textContent=""; /* restart shows only new words, no "--" placeholder */
   if(hearTimer){clearTimeout(hearTimer);hearTimer=0}document.body.classList.remove("chant-hearing");var clh=$("chantLine");if(clh)clh.classList.remove("hearing");
   chantWordConfirmed=0;chantWordTentative=0;chantWordVerse=idx;
   clearWordSpans($("verses").querySelector(".verse.active"));  var d=$("chantDetail");if(d)d.hidden=true;
-  if(recognition){try{recognition.onend=null;recognition.stop()}catch(e){}recognition=null}
+  chantRestartFails=0;chantRestartWindow=0;
+  teardownRecognition();
   $("micBtn").classList.remove("listening");
   $("chantLine").classList.remove("listening");
   if(!playing)releaseWake();
@@ -1666,6 +1675,7 @@ function setMode(mode,autoMic){
   if(chantMode){
     pause();switchTab("listen");setChrome(false,false);
     chantConfident=false; /* entering Chant Along: no confident match yet */
+    chantTentativeFrom=idx; /* entering Chant Along: the current verse is the confirmed anchor */
     var ed=$("chantDetail");if(ed)ed.hidden=false; /* show empty "Heard:" bar, no "--" */
     var eh=$("chantHeard");if(eh)eh.textContent="";
     chantSay("Tap mic to chant · "+KANDS[currentKand]+" · tap a verse to resync.");
@@ -1688,6 +1698,19 @@ function phonNormRaw(w){
 }
 var PHON_CACHE=Object.create(null);
 function phonNorm(w){var c=PHON_CACHE[w];if(c!==undefined)return c;c=phonNormRaw(w);PHON_CACHE[w]=c;return c}
+/* Collapse consecutive duplicate heard words (Dec 12, repeat fix):
+   a person repeating a word for emphasis — or the recogniser echoing
+   it — says "बिधि बिधि हरि…" and the second बिधि must not consume
+   the sequence window or build a false run. Adjacent words that sound
+   the same (phonNorm-equal) count once for matching and lighting. */
+function dedupeConsecutive(ws){
+  var out=[];
+  ws.forEach(function(w){
+    if(out.length&&phonNorm(w)===phonNorm(out[out.length-1]))return;
+    out.push(w);
+  });
+  return out;
+}
 function editDist(a,b){
   var m=a.length,n=b.length,i,j,prev=[],cur=[];
   for(j=0;j<=n;j++)prev[j]=j;
@@ -1728,6 +1751,7 @@ function wordSimRaw(heard,verseWord){
    recogniser reports it, not on the beat. */
 function wordProgress(heard,verseWords,start){
   var p=start||0;
+  heard=dedupeConsecutive(heard);
   heard.forEach(function(h){
     for(var j=p;j<Math.min(p+3,verseWords.length);j++){
       if(wordSim(h,verseWords[j])>0){p=j+1;break}
@@ -1783,7 +1807,7 @@ var STOP_PHON={};STOPWORDS.forEach(function(w){STOP_PHON[phonNorm(w)]=true});
 function isStopWord(w){return !!STOP_PHON[phonNorm(w)]}
 function contentWords(ws){return ws.filter(function(w){return !isStopWord(w)})}
 function seqRunDetail(heard,verseWords){
-  var h=contentWords(heard),v=contentWords(verseWords);
+  var h=dedupeConsecutive(contentWords(heard)),v=contentWords(verseWords);
   if(h.length<2||v.length<2)return {run:0,words:[]};
   var bestRun=0,bestWords=[];
   for(var s=0;s<v.length;s++){
@@ -1965,7 +1989,7 @@ function globalBest(heard,minRun){
 }
 function matchHeard(text,isFinal){
   if(!VERSES||!VERSES.length)return; /* no data for this Kand yet — nothing to match */
-  var heard=normWords(text);if(!heard.length)return;
+  var heard=dedupeConsecutive(normWords(text));if(!heard.length)return;
   markHearing();
   var heardContent=contentWords(heard).length;
   chantLastHeard=text;
@@ -2001,18 +2025,29 @@ function matchHeard(text,isFinal){
       best=i;bestSeqWords=d.words;
     }
   }
+  /* Stay-on-locked-verse guard (Dec 12, repeat fix): if the current
+     verse is already confirmed (words lit solid by a final) and the
+     heard words still run >=2 on THIS verse, a weak 2-word tentative
+     must NOT pull the page off it to a different verse that shares a
+     couple of words. A repeat is emphasis, not a new verse. Only a
+     strong (3+) or clearly better run may move off a locked verse. */
+  var lockedVerse=!chantLiveTentative&&chantWordConfirmed>0;
+  var curRun=lockedVerse?seqRunDetail(heard,normWords(VERSES[idx].awadhi)):{run:0,words:[]};
   /* Global scan (fixes 1 & 5): a weak local guess must not beat a
      strong true match elsewhere. Run the whole-Kand scan when
      (a) cold start — no confirmed position yet (idx 0, nothing
      confirmed), go straight to global; (b) the forward window
-     found nothing; or (c) this is a final result, so a far verse
+     found nothing; (c) this is a final result, so a far verse
      scoring >=2 more than the near best can rescue a wrong
-     position instead of anchoring near it. Prefer the global
+     position instead of anchoring near it; or (d) the local best
+     is only a weak 2-word tentative (Dec 12, catch-up fix) — an
+     interim must be able to rescue a wrong tentative too, not
+     only a final. Prefer the global
      verse when it scores >=4 (beats a local 2), when it beats
      the local best by >=2, or on cold start when it ties or
      beats the local best. */
   var coldStart=(idx===0&&chantTentativeFrom===0&&!chantLiveTentative&&chantWordConfirmed===0);
-  if((coldStart||best<0||isFinal)&&heardContent>=3){
+  if((coldStart||best<0||isFinal||bestSeq<=2)&&heardContent>=3){
     var g=globalBest(heard,3);
     if(g.best>=0){
       /* No forward match at all: jump the whole book on a global
@@ -2023,6 +2058,36 @@ function matchHeard(text,isFinal){
       else if(g.run>=4&&bestSeq<=2){best=g.best;bestSeq=g.run;bestSeqWords=g.words}
       else if(g.run>=bestSeq+2){best=g.best;bestSeq=g.run;bestSeqWords=g.words}
     }
+  }
+  /* Repeat-the-previous-verse step-back (Dec 12, repeat fix): the
+     user finished a verse and re-chants the one just before it.
+     Follow is forward-only, so the forward window and the global
+     scan (which never looks before the last confirmed verse) cannot
+     find it. Narrow exception, final results only: if nothing
+     forward scored 3+ and the immediately previous verse matches
+     with a 4+ run that beats the current verse, step back exactly
+     one verse. Never more than one verse back, never on an interim
+     guess, never when a strong forward match exists. */
+  var repeatBack=false;
+  if(idx>0&&isFinal&&bestSeq<3){
+    var pbRun=seqRunDetail(heard,normWords(VERSES[idx-1].awadhi));
+    var curRun2=seqRunDetail(heard,normWords(VERSES[idx].awadhi));
+    if(pbRun.run>=4&&pbRun.run>curRun2.run){
+      best=idx-1;bestSeq=pbRun.run;bestSeqWords=pbRun.words;repeatBack=true;
+    }
+  }
+  if(best!==idx&&lockedVerse&&bestSeq<=2&&curRun.run>=2&&curRun.run>=bestSeq){
+    /* Repeat/emphasis on the locked verse wins over a weak tentative
+       elsewhere: stay, re-light below, do not jump. */
+    best=idx;bestSeq=curRun.run;bestSeqWords=curRun.words;
+  }
+  if(best!==idx&&lockedVerse&&bestSeq<=2&&!isFinal){
+    /* A weak 2-word tentative NEVER pulls the page off a locked verse
+       — even when the locked verse does not contain those words.
+       The user may just be starting the next verse; the page stays
+       until a 3rd word (strong) or a final arrives. One word of lag,
+       never a jump to the wrong verse. */
+    best=idx;bestSeq=curRun.run;
   }
   if(best<0){
     /* No 2-word sequence anywhere in the forward window: show what
@@ -2051,7 +2116,7 @@ function matchHeard(text,isFinal){
   var hit=isFinal?bestSeq>=3:bestSeq>=2;
   var advancing=best>idx&&hit;
   var confirming=best===idx&&hit;
-  var correcting=chantLiveTentative&&best>=chantTentativeFrom&&best<idx;
+  var correcting=(chantLiveTentative&&best>=chantTentativeFrom&&best<idx)||(repeatBack&&best===idx-1);
   /* Karaoke: light the words of the verse being chanted, in order.
      Final results confirm words (solid orange); interim lights them
      tentatively (lighter orange) and never confirms. Heard text is
@@ -2060,12 +2125,19 @@ function matchHeard(text,isFinal){
      words, after updateActive() resets the slate (below). */
   if(chantWordVerse!==idx){chantWordConfirmed=0;chantWordTentative=0;chantWordVerse=idx}
   if(isFinal){
-    chantWordConfirmed=wordProgress(heard,normWords(VERSES[idx].awadhi),chantWordConfirmed);
+    /* Re-light from word 0 when confirming the CURRENT verse (Dec 12,
+       repeat fix): the user re-chanting the verse from the top must
+       re-light its words from the start, not only words after the
+       already-confirmed count — a repeat is emphasis on the same
+       verse. Monotonic via Math.max, so nothing ever un-lights. */
+    chantWordConfirmed=Math.max(chantWordConfirmed,
+      wordProgress(heard,normWords(VERSES[idx].awadhi),best===idx?0:chantWordConfirmed));
     chantWordTentative=chantWordConfirmed;
     paintWords();
   }else if(!advancing&&!correcting){
+    var vwNow=normWords(VERSES[idx].awadhi);
     chantWordTentative=Math.max(chantWordConfirmed,
-      wordProgress(heard,normWords(VERSES[idx].awadhi),chantWordConfirmed));
+      wordProgress(heard,vwNow,best===idx?0:chantWordConfirmed));
     paintWords();
   }
   if(advancing){
@@ -2102,7 +2174,9 @@ function matchHeard(text,isFinal){
     chantStatus(text);
   }else if(correcting){
     /* The 3rd/4th word showed the 2-word guess overshot: step back
-       to the true verse (never before the last confirmed verse). */
+       to the true verse (never before the last confirmed verse —
+       except the repeatBack case above, a deliberate one-verse
+       re-chant on a final result). */
     idx=best;elapsed=0;
     chantLiveTentative=!isFinal;
     if(isFinal&&bestSeq>=3){chantLiveTentative=false;chantTentativeFrom=idx;chantFinal=""}
@@ -2159,6 +2233,19 @@ function chantUnsupportedMsg(){
    is broken. After 8s with no result, say so visibly in the chant
    line. Cleared on the first result and on stop. */
 var chantNoResultTimer=0,chantHeardAny=false,chantRestartFails=0,chantRestartWindow=0;
+var chantSession=0,chantSRClass=null; /* mic session (Dec 12, mic fix):
+   incremented on every (re)start; stale recogniser callbacks from a
+   previous session (e.g. after a Listen <-> Chant Along switch) are
+   ignored, so a dead recogniser can never hijack the live one. */
+function teardownRecognition(){
+  /* Detach ALL handlers first, then stop: a stopped recogniser must
+     never fire onend/onresult into a new session. */
+  if(recognition){
+    try{recognition.onend=null;recognition.onresult=null;recognition.onerror=null;recognition.onaudiostart=null;recognition.onsoundstart=null;recognition.onspeechstart=null}catch(e){}
+    try{recognition.stop()}catch(e){}
+    recognition=null;
+  }
+}
 function armChantWatchdog(){
   clearChantWatchdog();
   chantNoResultTimer=setTimeout(function(){
@@ -2178,14 +2265,15 @@ function startMic(){
      expected iOS behaviour; approve once and it will not ask again.
      After that, start/stop never re-prompts (recognition restarts
      itself silently after Chrome's ~60s cutoff, with no new prompt). */
-  if(micGranted){startRecognition(SR);return}
+  if(micGranted){startRecognition(SR,true);return}
   if(!micGranted)chantSay("First time: your phone may ask a couple of times to allow the microphone — approve them once, then tap the mic again if needed.");
   var gum=(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)
     ?navigator.mediaDevices.getUserMedia({audio:true}):Promise.reject(new Error("no-getUserMedia"));
   gum.then(function(stream){
     stream.getTracks().forEach(function(t){t.stop()});
     micGranted=true;
-    startRecognition(SR);
+    if(!chantMode)return; /* user left Chant Along while permission was asked — do not start listening */
+    startRecognition(SR,true);
   }).catch(function(err){
     if(err&&err.name==="NotAllowedError")
       chantSay("Microphone blocked — allow mic permission for this site (padlock / site settings), then tap the mic again.");
@@ -2197,15 +2285,33 @@ function capFinalWords(str,maxW){
   var w=(str||"").trim().split(/\s+/).filter(Boolean);
   return w.length>maxW?w.slice(-maxW).join(" "):w.join(" ");
 }
-function startRecognition(SR){
-  stopChant(true);
+/* startRecognition(SR, fresh): (re)start listening from a clean state.
+   fresh=true (entering Chant Along, or tapping the mic): stop any
+   previous recogniser, clear the heard buffer and word highlights,
+   start a brand-new recogniser — so switching Listen <-> Chant Along
+   can never leave a dead mic behind. fresh=false (the ~60s onend
+   restart): same clean teardown and brand-new recogniser, but KEEP
+   the verse position and word highlights — the user is mid-chant
+   and must not lose their place (the heard buffer itself is the
+   just-ended utterance, so it is cleared either way).
+   called synchronously inside the tap gesture on the fresh path
+   (micGranted fast path); the getUserMedia path re-checks chantMode
+   before starting, so a permission prompt answered after leaving
+   Chant Along cannot start a stray listener. */
+function startRecognition(SR,fresh){
+  chantSession++; /* every start is a new session; old callbacks are stale */
+  var mySession=chantSession;
+  chantSRClass=SR;
+  if(fresh!==false){stopChant(true)} /* full reset: buffer, highlights, old recogniser */
+  else{teardownRecognition();clearChantWatchdog()} /* restart: keep place, drop only the dead recogniser */
   chantFinal="";
   try{
     recognition=new SR();
     recognition.lang="hi-IN";recognition.continuous=true;recognition.interimResults=true;
     recognition.maxAlternatives=1;
-    recognition.onaudiostart=recognition.onsoundstart=recognition.onspeechstart=function(){if(chantListening)markHearing()};
+    recognition.onaudiostart=recognition.onsoundstart=recognition.onspeechstart=function(){if(mySession===chantSession&&chantListening)markHearing()};
     recognition.onresult=function(ev){
+      if(mySession!==chantSession)return; /* stale recogniser from a previous session — ignore */
       /* A bad verse/result must never silently kill the stream:
          any exception here is swallowed by the browser, so catch it
          and say so visibly instead of going quiet. */
@@ -2232,6 +2338,7 @@ function startRecognition(SR){
       }
     };
     recognition.onerror=function(ev){
+      if(mySession!==chantSession)return; /* stale recogniser — ignore */
       if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){
         stopChant(true);
         if(IS_IOS&&IS_STANDALONE&&ev.error==="service-not-allowed")
@@ -2246,14 +2353,22 @@ function startRecognition(SR){
       }
     };
     recognition.onend=function(){
+      if(mySession!==chantSession)return; /* stale recogniser — its restart must never touch the live session */
       /* Chrome stops recognition after ~60s of speech or a pause;
-         restart silently while the user is still chanting. If the
-         restart itself keeps failing (e.g. iOS killing the session),
-         say so visibly after 3 rapid failures instead of looping
-         silently forever. */
+         restart with a BRAND-NEW recogniser (Dec 12, mic fix):
+         calling start() again on the same ended instance throws
+         InvalidStateError on Safari and silently dies on some
+         Chrome builds — the old code looped on that failure. A
+         fresh instance keeps listening while the user is still
+         chanting, and keeps their verse position (fresh=false).
+         If the restart itself keeps failing, say so visibly after
+         3 rapid failures instead of looping silently forever. */
       if(!chantListening||!recognition)return;
-      try{recognition.start();chantRestartFails=0}
-      catch(e){
+      var SR2=chantSRClass;
+      if(!SR2)return;
+      startRecognition(SR2,false);
+      if(chantListening){chantRestartFails=0}
+      else{
         var now=Date.now();
         if(now-chantRestartWindow>5000){chantRestartWindow=now;chantRestartFails=1}
         else chantRestartFails++;
@@ -2267,15 +2382,21 @@ function startRecognition(SR){
     };
     recognition.start();
     requestWake();
-    var hh2=$("chantHeard");if(hh2)hh2.textContent=""; /* no "--" placeholder */
-    chantConfident=false;updateHeardBar(); /* fresh utterance: bar visible again */
-    chantListening=true;chantHeardAny=false;armChantWatchdog();
+    if(fresh!==false){
+      var hh2=$("chantHeard");if(hh2)hh2.textContent=""; /* no "--" placeholder */
+      chantConfident=false;updateHeardBar(); /* fresh utterance: bar visible again */
+    }else{
+      updateHeardBar(); /* restart: keep the bar state for the current match */
+    }
+    chantListening=true;chantHeardAny=false;
+    if(!chantHeardAny)armChantWatchdog();
     $("micBtn").classList.add("listening");
     $("chantLine").classList.add("listening");
     if(isMobile())setChrome(true,false);
     chantSay("🎙 Listening… chant from "+VERSES[idx].type+". Slow and clear works best.");
   }catch(e){
-    chantSay("Could not start the microphone — check mic permission for this site and try again.");
+    chantListening=false;
+    chantSay("Mic didn't start — tap Chant Along again. If it keeps failing, check mic permission for this site and try again.");
   }
 }
 $("playBtn").addEventListener("click",togglePlay);
@@ -2657,7 +2778,7 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
+window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
 KAND_CACHE[4]=VERSES;
 loadState();
 buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();measureChrome();
