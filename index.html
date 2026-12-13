@@ -1679,6 +1679,11 @@ function phonNormRaw(w){
           .replace(/[ँं]/g,"").replace(/ज्ञ/g,"ग्य").replace(/क्ष/g,"छ")
           .replace(/[नणम]्([कखगघचछजझटठडढतथदधपफबभ])/g,"$1")
           .replace(/ी/g,"ि").replace(/ू/g,"ु").replace(/ै/g,"े").replace(/ौ/g,"ो")
+          /* Awadhi/Hindi vowel variants (Dec 12 fix 2): पिआरा/प्यारा
+             (िआ = ्या), जेहि/जेही (ह drops between vowels before ि/ी) —
+             Whisper garbles exactly these in sung Awadhi. */
+          .replace(/िआ/g,"्या")
+          .replace(/([अआइईउऊएऐओऔेैोौिीुू])ह(?=[िी])/g,"$1")
           .replace(/ृ/g,"रि").replace(/़/g,"");
 }
 var PHON_CACHE=Object.create(null);
@@ -1704,7 +1709,10 @@ function wordSimRaw(heard,verseWord){
   var a=phonNorm(heard),b=phonNorm(verseWord);
   if(!a||!b)return 0;
   if(a===b)return 0.94;
-  if(a.length>=3&&b.length>=3&&(a.indexOf(b)===0||b.indexOf(a)===0))return 0.82;
+  /* Prefix match for 2-letter words too (Dec 12 fix 2): बज/बज्र,
+     देख/देखि — Whisper often drops the last consonant of a sung
+     word, and 2-letter content words could never prefix-match. */
+  if(a.length>=2&&b.length>=2&&(a.indexOf(b)===0||b.indexOf(a)===0))return 0.82;
   if(a.length>=3&&b.length>=4&&(b.indexOf(a)!==-1||a.indexOf(b)!==-1))return 0.78;
   var sim=1-editDist(a,b)/Math.max(a.length,b.length);
   return sim>=0.62?sim:0;
@@ -1743,7 +1751,8 @@ function wordProgress(heard,verseWords,start){
      Hanuman, Mata, plus function words like tav/mam/tehi/kar/ki/se/
      nahin/so/jo). A repeated chant like "Ram Ram Ram" is all
      stopwords, so it has 0 content words and can never match.
-   - "Consecutive" means in verse order, allowing up to 2 skipped
+   - "Consecutive" means in verse order, allowing up to 3 skipped
+     verse words per step (Dec 12 fix 3, was 2)
      verse words per step (a misheard/missed word) and ignoring
      recogniser junk words in between — but the run only grows when
      the next match is close behind the last one, so out-of-order
@@ -1781,7 +1790,10 @@ function seqRunDetail(heard,verseWords){
     var p=s,run=0,words=[];
     for(var hi=0;hi<h.length;hi++){
       var found=-1;
-      for(var j=p;j<Math.min(p+3,v.length);j++){
+      /* Up to 3 skipped verse words per step (Dec 12 fix 3, was 2):
+         in BK-039 "दोष" sits 3 verse words after "सदा" (पिआरा,
+         सहस, नयन), so the true run scored 2 instead of 4. */
+      for(var j=p;j<Math.min(p+4,v.length);j++){
         if(wordSim(h[hi],v[j])>0){found=j;break}
       }
       if(found>=0){run++;words.push(phonNorm(v[found]));p=found+1}
@@ -1793,7 +1805,7 @@ function seqRunDetail(heard,verseWords){
 }
 function seqRun(heard,verseWords){return seqRunDetail(heard,verseWords).run}
 /* How many verses of the current Kand contain these exact (phon-normalised)
-   content words in order, allowing the same <=2 skipped verse words
+   content words in order, allowing the same <=3 skipped verse words
    between steps as seqRunDetail? Used for the honest probability
    display: 1 of the Kand = unique, 2–3 = shared, more = common. */
 var SEQ_COUNT_CACHE={}; /* seqVerseCount scans all verses of the current Kand; interim
@@ -1812,7 +1824,7 @@ function seqVerseCount(words){
       var p=st,ok=true;
       for(var wi=0;wi<words.length;wi++){
         var found=-1;
-        for(var j=p;j<Math.min(p+3,cw.length);j++){
+        for(var j=p;j<Math.min(p+4,cw.length);j++){
           if(cw[j]===words[wi]){found=j;break}
         }
         if(found<0){ok=false;break}
@@ -1933,6 +1945,24 @@ function chantStatus(heard){
      verses of the current Kand are scanned for a 3+ word sequence,
      so chanting from anywhere in the Kand still finds its verse —
      still sequence-only, never before the last confirmed verse. */
+/* Global scan (Dec 12 fix 1/4/5): best sequence run over the whole
+   Kand (never before the last confirmed verse). Ranked by longest
+   run, then by RARITY (fewest verses containing the sequence —
+   seqVerseCount), then by distance. Rarity beats proximity: in
+   clip 1 BK-035 and the true BK-040 tied at run 3 and the old
+   "closest verse" rule picked the wrong one. */
+function globalBest(heard,minRun){
+  var gb=-1,gr=0,gw=null,gc=1e9,gd=1e9;
+  for(var gi=0;gi<VERSES.length;gi++){
+    if(gi<chantTentativeFrom)continue;
+    var d=seqRunDetail(heard,normWords(VERSES[gi].awadhi));
+    if(d.run<minRun)continue;
+    var c=seqVerseCount(d.words);
+    var dist=Math.abs(gi-idx);
+    if(d.run>gr||(d.run===gr&&(c<gc||(c===gc&&dist<gd)))){gr=d.run;gb=gi;gw=d.words;gc=c;gd=dist}
+  }
+  return {best:gb,run:gr,words:gw};
+}
 function matchHeard(text,isFinal){
   if(!VERSES||!VERSES.length)return; /* no data for this Kand yet — nothing to match */
   var heard=normWords(text);if(!heard.length)return;
@@ -1963,28 +1993,35 @@ function matchHeard(text,isFinal){
     var verseWords=normWords(VERSES[i].awadhi);
     var d=seqRunDetail(heard,verseWords);
     if(d.run<2)continue;
-    /* Rank: longest run first, then closest verse (chanting goes in
-       order — the nearest verse with this run is the likeliest). */
+    /* Rank: longest run first, then RAREST sequence (fix 4 — the
+       verse whose sequence occurs in fewest verses wins), then
+       closest verse. */
     if(d.run>bestSeq){bestSeq=d.run;best=i;bestSeqWords=d.words}
+    else if(d.run===bestSeq&&best>=0&&seqVerseCount(d.words)<seqVerseCount(bestSeqWords)){
+      best=i;bestSeqWords=d.words;
+    }
   }
-  if(best<0){
-    /* Global fallback (adapted from the uploaded fork, sequence-only):
-       starting anywhere in the current Kand, or jumped ahead more than the
-       8-verse forward window. Scan all verses of the current Kand for a sequence run —
-       but demand 3+ words (99.6% unique across the Kand; a 2-word
-       sequence is shared by 2+ verses 4.9% of the time, too weak to
-       jump the whole book on). Never before the last confirmed verse,
-       so a confirmed position is never lost. No % scores anywhere. */
-    if(heardContent>=3){
-      var gBest=-1,gSeq=0,gWords=null,gDist=1e9;
-      for(var gi=0;gi<VERSES.length;gi++){
-        if(gi<chantTentativeFrom)continue;
-        var gd=seqRunDetail(heard,normWords(VERSES[gi].awadhi));
-        if(gd.run<3)continue;
-        var dist=Math.abs(gi-idx);
-        if(gd.run>gSeq||(gd.run===gSeq&&dist<gDist)){gSeq=gd.run;gBest=gi;gWords=gd.words;gDist=dist}
-      }
-      if(gBest>=0){best=gBest;bestSeq=gSeq;bestSeqWords=gWords}
+  /* Global scan (fixes 1 & 5): a weak local guess must not beat a
+     strong true match elsewhere. Run the whole-Kand scan when
+     (a) cold start — no confirmed position yet (idx 0, nothing
+     confirmed), go straight to global; (b) the forward window
+     found nothing; or (c) this is a final result, so a far verse
+     scoring >=2 more than the near best can rescue a wrong
+     position instead of anchoring near it. Prefer the global
+     verse when it scores >=4 (beats a local 2), when it beats
+     the local best by >=2, or on cold start when it ties or
+     beats the local best. */
+  var coldStart=(idx===0&&chantTentativeFrom===0&&!chantLiveTentative&&chantWordConfirmed===0);
+  if((coldStart||best<0||isFinal)&&heardContent>=3){
+    var g=globalBest(heard,3);
+    if(g.best>=0){
+      /* No forward match at all: jump the whole book on a global
+         run — but on cold start demand a 4-run, since a 3-run on
+         garbled opening words (clip 3) jumped 683 verses away. */
+      if(best<0){if(!coldStart||g.run>=4){best=g.best;bestSeq=g.run;bestSeqWords=g.words}}
+      else if(coldStart&&g.run>=4&&g.run>=bestSeq){best=g.best;bestSeq=g.run;bestSeqWords=g.words}
+      else if(g.run>=4&&bestSeq<=2){best=g.best;bestSeq=g.run;bestSeqWords=g.words}
+      else if(g.run>=bestSeq+2){best=g.best;bestSeq=g.run;bestSeqWords=g.words}
     }
   }
   if(best<0){
@@ -2620,7 +2657,7 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
+window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
 KAND_CACHE[4]=VERSES;
 loadState();
 buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();measureChrome();
