@@ -388,6 +388,7 @@ body.night .night-btn,body.night .search-btn{background:rgba(253,186,116,.16);co
   background:var(--card);font-size:12.5px;font-weight:800;color:var(--maroon2)}
 body.night .jump-chip{color:#fdba74}
 .jump-list{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.jump-scope{font-size:12.5px;font-weight:700;color:var(--muted,#8a6d4b);padding:2px 2px 8px}
 .jump-list .saved-row{margin-bottom:8px}
 .recenter-pill{position:fixed;left:50%;bottom:calc(var(--bottom-stack-h,154px) + var(--bottom-pad) + 10px);
   transform:translateX(-50%);z-index:44;display:none;align-items:center;gap:6px;
@@ -718,7 +719,6 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
     </div>
     <div class="chant-detail" id="chantDetail" hidden>
       <div>Heard: <span id="chantHeard">—</span></div>
-      <div>Match: <span id="chantMatch">—</span> · <span id="chantConf">—</span></div>
     </div>
     <div class="kand-progress">
       <span id="progLabel">Bal Kand • Doha 1</span>
@@ -786,9 +786,10 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
 </div>
 <div class="jump-sheet" id="jumpSheet" role="dialog" aria-label="Jump to verse or search" hidden>
   <div class="jump-top">
-    <input type="search" id="jumpInput" placeholder="Jump to Doha # or search words…" aria-label="Jump to Doha number or search verses">
+    <input type="search" id="jumpInput" placeholder="Search in Sundar Kand — Doha # or words…" aria-label="Search verses in the current Kand">
     <button type="button" class="save-close" id="jumpCloseBtn" aria-label="Close">✕</button>
   </div>
+  <div class="jump-scope" id="jumpScope"></div>
   <div class="jump-chips" id="jumpChips"></div>
   <div class="jump-list" id="jumpList"></div>
 </div>
@@ -842,8 +843,12 @@ function normalizeVerse(raw,pos){
   var type=raw.type||"Verse";
   if(raw.text_devanagari!==undefined){
     var label=type.charAt(0).toUpperCase()+type.slice(1);
-    var num=typeof raw.number==="number"&&raw.number>0?raw.number:(raw.sub_number||pos+1);
-    type=label+" "+num+(raw.doha_label?" "+raw.doha_label:"");
+    /* doha_label (e.g. "0क", "11क") is already the complete label for
+       a doha/soratha — appending the computed number as well produced
+       garbled labels like "Doha 4 0क" / "Doha 11 11क" (Lanka, Dec 12).
+       Use the label alone when present; otherwise fall back to the
+       verse's number (or sub_number / position). Verse text untouched. */
+    type=raw.doha_label?label+" "+raw.doha_label:label+" "+(typeof raw.number==="number"&&raw.number>0?raw.number:(raw.sub_number||pos+1));
   }
   var dur=typeof raw.dur==="number"?raw.dur:(kind==="shloka"?12:kind==="doha"||kind==="soratha"?13:kind==="chhand"?17:14);
   return {
@@ -901,6 +906,16 @@ function loadState(){
 var chantManualUntil=0; /* manual touch/scroll pauses auto-follow briefly; next match after it resumes */
 var micGranted=false; /* mic permission asked once up front per session, never per verse */
 function $(id){return document.getElementById(id)}
+/* safeScroll (Dec 12): Element.scrollTo() is absent in some embedded
+   webviews / test harnesses — a missing scrollTo must never throw and
+   break a Kand switch or a search re-render. Falls back to scrollTop. */
+function safeScroll(el,opts){
+  try{
+    if(!el)return;
+    if(typeof el.scrollTo==="function")el.scrollTo(opts);
+    else el.scrollTop=(opts&&opts.top)||0;
+  }catch(e){}
+}
 function fmt(s){s=Math.max(0,Math.floor(s));var m=Math.floor(s/60),ss=s%60;return String(m).padStart(2,"0")+":"+String(ss).padStart(2,"0")}
 function verseDur(v){return v.dur||VERSE_DUR}
 function totalDur(){return VERSES.reduce(function(s,v){return s+verseDur(v)},0)}
@@ -1121,7 +1136,7 @@ function scrollActive(){
     window.scrollTo({top:Math.max(0,top),behavior:pickBehavior(Math.abs(top-window.scrollY))});
   }else{
     var t2=Math.max(0,a.offsetTop-(c.clientHeight-a.offsetHeight)/2);
-    c.scrollTo({top:t2,behavior:pickBehavior(Math.abs(t2-c.scrollTop))});
+    safeScroll(c,{top:t2,behavior:pickBehavior(Math.abs(t2-c.scrollTop))});
   }
   /* Mobile Safari can interrupt a smooth scroll (toolbar/chrome moves).
      If the active verse is still off-screen shortly after, scroll again. */
@@ -1135,7 +1150,7 @@ function scrollActive(){
       var top2=el.getBoundingClientRect().top+window.scrollY-(window.innerHeight-el.offsetHeight)/2;
       window.scrollTo({top:Math.max(0,top2),behavior:"smooth"});
     }else{
-      $("verses").scrollTo({top:Math.max(0,el.offsetTop-($("verses").clientHeight-el.offsetHeight)/2),behavior:"smooth"});
+      safeScroll($("verses"),{top:Math.max(0,el.offsetTop-($("verses").clientHeight-el.offsetHeight)/2),behavior:"smooth"});
     }
   },700);
 }
@@ -1289,16 +1304,27 @@ function jumpTo(i){
   if(!playing)play();else updateProgress();
 }
 function applyKandData(i,list,targetIdx){
+  /* Kand switch must NEVER start audio (Dec 12 fix): stop anything
+     playing, reset the timer, and leave the play button in Play state.
+     The tick loop keeps running while playing=true, so pause() here is
+     what stops audio resuming on the new Kand. */
+  if(playing)pause();
+  elapsed=0;
+  /* Stale-toast fix (Dec 12): the cached-Kand path never toasted, so
+     the previous Kand's "Loaded …" toast lingered after a switch.
+     Dismiss it and toast the Kand that was just loaded. */
+  hideToast();
+  toast("✓ Loaded "+KANDS[i]+" ("+list.length+" verses).");
   currentKand=i;VERSES=list;
   idx=(typeof targetIdx==="number"&&targetIdx>=0&&targetIdx<VERSES.length)?targetIdx:0;
-  elapsed=0;
+  updateJumpScope();
   SEQ_COUNT_CACHE={}; /* rarity counts are per-Kand; a Kand switch invalidates them */
   setChrome(false,false);
   buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();
   saveState();
   if(idx>0)setTimeout(scrollActive,80);
   else if(isMobile())window.scrollTo({top:0,behavior:"smooth"});
-  else $("verses").scrollTo({top:0,behavior:"smooth"});
+  else safeScroll($("verses"),{top:0,behavior:"smooth"});
 }
 function pickKand(i,targetIdx){
   if(KAND_CACHE[i]&&KAND_CACHE[i].length){
@@ -1319,8 +1345,7 @@ function pickKand(i,targetIdx){
     var norm=arr.map(normalizeVerse).filter(Boolean);
     if(!norm.length)throw new Error("Empty dataset");
     KAND_CACHE[i]=norm;
-    applyKandData(i,norm,targetIdx);
-    toast("✓ Loaded "+KANDS[i]+" ("+norm.length+" verses).");
+    applyKandData(i,norm,targetIdx); /* toasts "Loaded <Kand>" itself */
     return true;
   }).catch(function(){
     toast(KANDS[i]+" data ("+url+") is not added yet — Sundar Kand is ready.");
@@ -1570,13 +1595,19 @@ function cycleFont(){
   document.querySelectorAll(".awadhi").forEach(function(el){el.style.setProperty("--aw",vsize+"px")});
   var fv=$("fontVal");if(fv)fv.textContent=vsize+"px";saveState();
 }
+function hideToast(){
+  var t=$("toast");
+  if(toastTimer){clearTimeout(toastTimer);toastTimer=null}
+  if(t){t.classList.remove("show");void t.offsetWidth}
+}
 function toast(msg){
+  hideToast();
   var t=$("toast");t.textContent=msg;t.classList.add("show");
-  if(toastTimer)clearTimeout(toastTimer);
   toastTimer=setTimeout(function(){t.classList.remove("show")},3600);
 }
 function stopChant(silent){
   chantListening=false;chantFinal="";chantLastScore=0;chantLastHeard="";chantLiveTentative=false;
+  var hh=$("chantHeard");if(hh)hh.textContent="—"; /* restart shows only new words */
   if(hearTimer){clearTimeout(hearTimer);hearTimer=0}document.body.classList.remove("chant-hearing");var clh=$("chantLine");if(clh)clh.classList.remove("hearing");
   chantWordConfirmed=0;chantWordTentative=0;chantWordVerse=idx;
   clearWordSpans($("verses").querySelector(".verse.active"));  var d=$("chantDetail");if(d)d.hidden=true;
@@ -1781,13 +1812,25 @@ function resetWordState(){
   paintWords();
 }
 var chantFinal="",chantLastScore=0,chantLastHeard="";
+/* Heard display (Dec 12 fix): show ONLY the last 3 words heard, never
+   the whole transcript. Matching underneath still uses the full
+   accumulated buffer (chantFinal, up to 22 words) — only the display
+   is trimmed, so the 2/3/4-word sequence logic is unchanged. */
+function lastHeardWords(text,n){
+  var w=normWords(text||"");
+  return w.slice(-(n||3)).join(" ");
+}
+function chantQuote(text){return "“"+lastHeardWords(text,3)+"”"}
 var chantLiveTentative=false; /* true while the current verse was reached by a live (interim) match only — not yet confirmed by a final result */
 var chantTentativeFrom=0; /* verse index we tentatively advanced FROM (last confirmed verse); a tentative move may be corrected back to here, never before it */
-function chantStatus(heard,prob,matched){
+/* Chant status (Dec 12 fix): the "Match: %" row was removed — the
+   Heard line already shows what was heard, so the % was redundant.
+   chantStatus now updates ONLY the Heard line (last 3 words); the
+   match tier is conveyed by the chant line ("✓ Doha 10 — following
+   you · 3-word sequence (strong)"). */
+function chantStatus(heard){
   var d=$("chantDetail");if(d)d.hidden=false;
-  var h=$("chantHeard");if(h)h.textContent=heard||"—";
-  var m=$("chantMatch");if(m)m.textContent=matched||"—";
-  var c=$("chantConf");if(c)c.textContent=prob||"—";
+  var h=$("chantHeard");if(h)h.textContent=lastHeardWords(heard)||"—";
 }
 /* --- Live interim matching (Dec 12, 2026; sequence rule added same day) ---
    PRIMARY rule: a 4+ consecutive content-word SEQUENCE in verse order
@@ -1833,10 +1876,10 @@ function matchHeard(text,isFinal){
        what was heard, but move nothing. */
     if(isFinal){
       chantSay("🎙 Listening · staying on "+VERSES[idx].type+" — keep chanting, or tap your verse to resync.");
-      chantStatus(text,"—",VERSES[idx].type+" (not yet sure)");
+      chantStatus(text);
     }else{
-      chantSay("🎙 Listening… “"+text.trim()+"”");
-      chantStatus(text,"—",VERSES[idx].type+" (hearing…)");
+      chantSay("🎙 Listening… "+chantQuote(text));
+      chantStatus(text);
     }
     return;
   }
@@ -1880,16 +1923,14 @@ function matchHeard(text,isFinal){
     chantLastScore=0;
     if(isFinal){
       chantSay("🎙 Listening · staying on "+VERSES[idx].type+" — keep chanting, or tap your verse to resync.");
-      chantStatus(text,"—",VERSES[idx].type+" (not yet sure)");
+      chantStatus(text);
     }else{
-      chantSay("🎙 Listening… “"+text.trim()+"”");
-      chantStatus(text,"—",VERSES[idx].type+" (hearing…)");
+      chantSay("🎙 Listening… "+chantQuote(text));
+      chantStatus(text);
     }
     return;
   }
-  var count=seqVerseCount(bestSeqWords);
-  var prob=probLabel(bestSeq,count);
-  chantLastScore=bestSeq;
+  chantLastScore=bestSeq; /* rarity/probability is no longer shown (Match row removed) */
   var tier=bestSeq>=4?"confirmed":bestSeq===3?"strong":"maybe";
   var seqLabel=" · "+bestSeq+"-word sequence ("+tier+")";
   /* Hit rules: 2 words = tentative live follow only (interim);
@@ -1937,7 +1978,7 @@ function matchHeard(text,isFinal){
       paintWords();
     }
     chantSay("🎙 Listening · ✓ "+VERSES[idx].type+" — following you"+seqLabel+(isFinal?"":" (live)")+".");
-    chantStatus(text,prob,VERSES[idx].type+seqLabel+(isFinal?"":" (live)"));
+    chantStatus(text);
   }else if(correcting){
     /* The 3rd/4th word showed the 2-word guess overshot: step back
        to the true verse (never before the last confirmed verse). */
@@ -1950,7 +1991,7 @@ function matchHeard(text,isFinal){
       paintWords();
     }
     chantSay("🎙 Listening · ✓ "+VERSES[idx].type+" — following you"+seqLabel+(isFinal?"":" (live)")+".");
-    chantStatus(text,prob,VERSES[idx].type+seqLabel+(isFinal?"":" (live)"));
+    chantStatus(text);
   }else if(confirming){
     /* Confirmed on the current verse: re-centre it on screen too, so
        the screen follows even when the highlight itself does not move. */
@@ -1958,18 +1999,18 @@ function matchHeard(text,isFinal){
     if(isFinal)chantTentativeFrom=idx;
     updateActive(true);
     chantSay("🎙 Listening · ✓ "+VERSES[idx].type+" — following you"+seqLabel+(isFinal?"":" (live)")+".");
-    chantStatus(text,prob,VERSES[idx].type+seqLabel+(isFinal?"":" (live)"));
+    chantStatus(text);
   }else if(isFinal){
     /* Final result below the lock threshold (e.g. only 2 words):
        stay put — a tentative position stays tentative, it is not
        locked and not lost. */
     chantSay("🎙 Listening · staying on "+VERSES[idx].type+" — keep chanting, or tap your verse to resync.");
-    chantStatus(text,prob,VERSES[idx].type+" (not yet sure)");
+    chantStatus(text);
   }else{
     /* Interim below the live threshold: show what was heard, but do NOT
        move, scroll, or un-scroll — the last best match stays on screen. */
-    chantSay("🎙 Listening… “"+text.trim()+"”");
-    chantStatus(text,prob,VERSES[idx].type+" (hearing…)");
+    chantSay("🎙 Listening… "+chantQuote(text));
+    chantStatus(text);
   }
 }
 function chantUnsupportedMsg(){
@@ -2052,6 +2093,7 @@ function startRecognition(SR){
     };
     recognition.start();
     requestWake();
+    var hh2=$("chantHeard");if(hh2)hh2.textContent="—";
     chantListening=true;
     $("micBtn").classList.add("listening");
     $("chantLine").classList.add("listening");
@@ -2334,9 +2376,44 @@ function buildJumpChips(){
     c.appendChild(b);
   });
 }
+/* --- Search scoping (Dec 12) ---
+   Search is scoped to the CURRENT Kand only: "Doha 10" exists in
+   every Kand, so a search must never silently mix Kands. The UI says
+   so (placeholder + scope header) and every result carries its Kand
+   name. Typing a Kand name in the search ("Bal Kand Doha 10",
+   "Ayodhya 10", "Sundar 5") switches to that Kand and searches
+   there; the rest of the query after the Kand name is the search. */
+var KAND_ALIASES=[["bal","Bal Kand"],["ayodhya","Ayodhya Kand"],["aranya","Aranya Kand"],["kishkindha","Kishkindha Kand"],["kiskindha","Kishkindha Kand"],["sundar","Sundar Kand"],["sundarkand","Sundar Kand"],["lanka","Lanka Kand"],["uttar","Uttar Kand"]];
+function parseKandPrefix(q){
+  var s=(q||"").trim().toLowerCase();
+  for(var a=0;a<KAND_ALIASES.length;a++){
+    var alias=KAND_ALIASES[a][0];
+    var full=KAND_ALIASES[a][1].toLowerCase();
+    /* Full name FIRST ("bal kand ") — checking the short alias first
+       ("bal ") would strip "Bal Kand Doha 10" to "Kand Doha 10"
+       and find nothing. */
+    if(s===full||s===alias)return {kand:KANDS.indexOf(KAND_ALIASES[a][1]),rest:""};
+    if(s.indexOf(full+" ")===0)return {kand:KANDS.indexOf(KAND_ALIASES[a][1]),rest:q.trim().slice(full.length).trim()};
+    if(s.indexOf(alias+" ")===0)return {kand:KANDS.indexOf(KAND_ALIASES[a][1]),rest:q.trim().slice(alias.length).trim()};
+  }
+  return null;
+}
+function updateJumpScope(){
+  var inp=$("jumpInput"),sc=$("jumpScope");
+  if(inp)inp.placeholder="Search in "+KANDS[currentKand]+" — Doha # or words…";
+  if(sc)sc.textContent="Search in "+KANDS[currentKand]+" only";
+}
 function renderJumpList(q){
   var list=$("jumpList");if(!list)return;list.innerHTML="";
-  var s=(q||"").trim().toLowerCase(),hits=[];
+  var raw=(q||"").trim();
+  /* Kand-prefixed query: switch Kands first, then search there. */
+  var pref=parseKandPrefix(raw);
+  if(pref&&pref.kand>=0&&pref.kand!==currentKand){
+    list.innerHTML='<div class="empty">Switching to '+KANDS[pref.kand]+'…</div>';
+    pickKand(pref.kand).then(function(ok){if(ok)renderJumpList(pref.rest)});
+    return;
+  }
+  var s=(pref?raw=pref.rest:raw).toLowerCase(),hits=[];
   var numOnly=/^\d+$/.test(s);
   VERSES.forEach(function(v,i){
     if(!s){if(i===idx||v.kind==="doha"||v.kind==="shloka")hits.push(i);return}
@@ -2350,11 +2427,14 @@ function renderJumpList(q){
       hits.push(i);
     }
   });
-  if(!hits.length){list.innerHTML='<div class="empty">No matching verses found.</div>';return}
+  updateJumpScope();
+  var sc2=$("jumpScope");
+  if(sc2)sc2.textContent="Search in "+KANDS[currentKand]+" only — "+hits.length+" result"+(hits.length===1?"":"s");
+  if(!hits.length){list.innerHTML='<div class="empty">No matching verses found in '+KANDS[currentKand]+'.</div>';return}
   hits.slice(0,40).forEach(function(i){
     var v=VERSES[i],b=document.createElement("button");
     b.type="button";b.className="saved-row";
-    b.innerHTML="<b>"+v.type+(i===idx?" · ● Now":"")+"</b><p>"+v.awadhi.slice(0,110)+(v.awadhi.length>110?"…":"")+"</p>";
+    b.innerHTML="<b>"+KANDS[currentKand]+" · "+v.type+(i===idx?" · ● Now":"")+"</b><p>"+v.awadhi.slice(0,110)+(v.awadhi.length>110?"…":"")+"</p>";
     b.addEventListener("click",function(){closeJumpSheet();if(currentTab!=="listen")switchTab("listen");jumpTo(i)});
     list.appendChild(b);
   });
@@ -2362,7 +2442,7 @@ function renderJumpList(q){
 var jumpOpenedAt=0;
 function openJumpSheet(){
   closeStrips(true);jumpOpenedAt=Date.now();
-  $("jumpSheet").hidden=false;buildJumpChips();renderJumpList($("jumpInput").value);
+  $("jumpSheet").hidden=false;updateJumpScope();buildJumpChips();renderJumpList($("jumpInput").value);
   setTimeout(function(){try{$("jumpInput").focus()}catch(e){}},40);
 }
 function closeJumpSheet(){$("jumpSheet").hidden=true}
