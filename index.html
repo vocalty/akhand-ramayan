@@ -96,6 +96,15 @@ body.chanting .chant-line{display:flex}
 .chant-detail{display:none;font-size:12.5px;line-height:1.5;color:var(--muted);padding:0 0 6px;font-weight:600}
 body.chanting .chant-detail{display:block}
 .chant-detail span{color:var(--ink)}
+/* Heard ticker (Dec 12): the Heard bar is a flowing left-to-right
+   ticker — new words appear on the RIGHT, older words slide off the
+   LEFT (scrollLeft is pinned to the end in JS). The left edge fades
+   (class .ticker-overflow, added only when the text overflows) so it
+   reads as a continuous flow, not a cut-off snippet. */
+.chant-detail .heard-row{display:flex;gap:6px;overflow:hidden;white-space:nowrap;align-items:baseline}
+.chant-detail .heard-label{flex:none;color:var(--muted);font-weight:600}
+#chantHeard{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:clip;color:var(--ink)}
+#chantHeard.ticker-overflow{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 26px);mask-image:linear-gradient(to right,transparent 0,#000 26px)}
 .chant-line .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#d6c3ae}
 .chant-line.listening .dot{background:#dc2626;animation:blink 1.2s ease-in-out infinite}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
@@ -725,7 +734,7 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
       <span id="chantLineText" role="status" aria-live="polite">Tap the mic and chant.</span>
     </div>
     <div class="chant-detail" id="chantDetail" hidden>
-      <div>Heard: <span id="chantHeard">—</span></div>
+      <div class="heard-row"><span class="heard-label">Heard:</span><span id="chantHeard"></span></div>
     </div>
     <div class="kand-progress">
       <span id="progLabel">Bal Kand • Doha 1</span>
@@ -1302,7 +1311,9 @@ function jumpTo(i){
   idx=i;elapsed=0;updateActive(true);
   if(currentTab==="more")return;
   if(chantMode){
-    chantFinal="";chantLastScore=0;chantLiveTentative=false;
+    chantFinal="";chantLastScore=0;chantLiveTentative=false;chantConfident=false;
+    var rh=$("chantHeard");if(rh)rh.textContent=""; /* resync: fresh utterance, bar visible again */
+    updateHeardBar();
     resetWordState(); /* tap-to-resync restarts the word highlight too */
     if(chantListening&&isMobile())setChrome(true,false);
     chantSay((chantListening?"🎙 Listening · ":"")+"Resynced to "+VERSES[idx].type+" — chant from here.");
@@ -1333,8 +1344,9 @@ function applyKandData(i,list,targetIdx){
        start fresh here; recognition keeps listening on the new Kand. */
     chantWordConfirmed=0;chantWordTentative=0;chantWordVerse=0;
     chantLiveTentative=false;chantTentativeFrom=0;chantFinal="";
-    chantLastScore=0;chantLastHeard="";
-    var chh=$("chantHeard");if(chh)chh.textContent="—";
+    chantLastScore=0;chantLastHeard="";chantConfident=false;
+    var chh=$("chantHeard");if(chh)chh.textContent=""; /* no "--" placeholder */
+    updateHeardBar(); /* Kand switch drops any confident match: show the bar again */
     chantSay("Tap mic to chant · "+KANDS[i]+" · tap a verse to resync.");
   }
   setChrome(false,false);
@@ -1626,8 +1638,9 @@ function toast(msg){
   toastTimer=setTimeout(function(){t.classList.remove("show")},3600);
 }
 function stopChant(silent){
-  chantListening=false;chantFinal="";chantLastScore=0;chantLastHeard="";chantLiveTentative=false;
-  var hh=$("chantHeard");if(hh)hh.textContent="—"; /* restart shows only new words */
+  chantListening=false;chantFinal="";chantLastScore=0;chantLastHeard="";chantLiveTentative=false;chantConfident=false;
+  clearChantWatchdog();
+  var hh=$("chantHeard");if(hh)hh.textContent=""; /* restart shows only new words, no "--" placeholder */
   if(hearTimer){clearTimeout(hearTimer);hearTimer=0}document.body.classList.remove("chant-hearing");var clh=$("chantLine");if(clh)clh.classList.remove("hearing");
   chantWordConfirmed=0;chantWordTentative=0;chantWordVerse=idx;
   clearWordSpans($("verses").querySelector(".verse.active"));  var d=$("chantDetail");if(d)d.hidden=true;
@@ -1652,6 +1665,9 @@ function setMode(mode,autoMic){
   document.body.classList.toggle("chanting",chantMode);
   if(chantMode){
     pause();switchTab("listen");setChrome(false,false);
+    chantConfident=false; /* entering Chant Along: no confident match yet */
+    var ed=$("chantDetail");if(ed)ed.hidden=false; /* show empty "Heard:" bar, no "--" */
+    var eh=$("chantHeard");if(eh)eh.textContent="";
     chantSay("Tap mic to chant · "+KANDS[currentKand]+" · tap a verse to resync.");
     if(autoMic)startMic();
   }else{stopChant(true);setChrome(false,false);setTimeout(measureChrome,420)}
@@ -1839,25 +1855,49 @@ function resetWordState(){
   paintWords();
 }
 var chantFinal="",chantLastScore=0,chantLastHeard="";
-/* Heard display (Dec 12 fix): show ONLY the last 3 words heard, never
-   the whole transcript. Matching underneath still uses the full
-   accumulated buffer (chantFinal, up to 22 words) — only the display
-   is trimmed, so the 2/3/4-word sequence logic is unchanged. */
+/* Heard ticker (Dec 12): the Heard bar is a flowing left-to-right
+   ticker showing the LAST 10 words heard — new words are added on
+   the RIGHT, older words slide off the LEFT (the span is pinned to
+   its right end in tickHeard below). Matching underneath still uses
+   the full accumulated buffer (chantFinal, up to 22 words) — only
+   the display is trimmed, so the 2/3/4-word sequence logic is
+   unchanged. No "--" placeholder anywhere: with nothing heard yet
+   the bar reads "Heard:" with nothing after it. */
 function lastHeardWords(text,n){
   var w=normWords(text||"");
-  return w.slice(-(n||3)).join(" ");
+  return w.slice(-(n||10)).join(" ");
+}
+function tickHeard(h){
+  /* Pin the ticker to its right end so the newest word is always
+     visible and older words disappear off the left edge. */
+  try{h.classList.toggle("ticker-overflow",h.scrollWidth>h.clientWidth+4);h.scrollLeft=h.scrollWidth}catch(e){}
+}
+/* Confident match = a strong (3-word) or locked (4-word) sequence
+   match — the existing tiers, treated as >50% confidence. While a
+   confident match holds, the Heard bar is HIDDEN entirely and the
+   main page with its highlighted verses is all you see. When the
+   match drops back to tentative (2-word) or no match — new
+   utterance, resync, Kand switch — the bar comes back. */
+var chantConfident=false;
+function updateHeardBar(){
+  var d=$("chantDetail");if(!d)return;
+  if(!chantMode){d.hidden=true;return}
+  d.hidden=chantConfident;
 }
 function chantQuote(text){return "“"+lastHeardWords(text,3)+"”"}
 var chantLiveTentative=false; /* true while the current verse was reached by a live (interim) match only — not yet confirmed by a final result */
 var chantTentativeFrom=0; /* verse index we tentatively advanced FROM (last confirmed verse); a tentative move may be corrected back to here, never before it */
-/* Chant status (Dec 12 fix): the "Match: %" row was removed — the
+/* Chant status (Dec 12): the "Match: %" row was removed — the
    Heard line already shows what was heard, so the % was redundant.
-   chantStatus now updates ONLY the Heard line (last 3 words); the
-   match tier is conveyed by the chant line ("✓ Doha 10 — following
-   you · 3-word sequence (strong)"). */
+   chantStatus updates ONLY the Heard ticker (last 10 words) and
+   then applies the confidence rule: strong/locked match hides the
+   bar, tentative/no match shows it again. The match tier is
+   conveyed by the chant line ("✓ Doha 10 — following you ·
+   3-word sequence (strong)"). */
 function chantStatus(heard){
-  var d=$("chantDetail");if(d)d.hidden=false;
-  var h=$("chantHeard");if(h)h.textContent=lastHeardWords(heard)||"—";
+  var h=$("chantHeard");
+  if(h){h.textContent=lastHeardWords(heard,10);tickHeard(h)}
+  updateHeardBar();
 }
 /* --- Live interim matching (Dec 12, 2026; sequence rule added same day) ---
    PRIMARY rule: a 4+ consecutive content-word SEQUENCE in verse order
@@ -1901,7 +1941,9 @@ function matchHeard(text,isFinal){
   chantLastHeard=text;
   if(heardContent<2){
     /* Fewer than 2 content words heard (e.g. just "Ram Ram"): show
-       what was heard, but move nothing. */
+       what was heard, but move nothing — and not confident, so the
+       Heard bar stays visible. */
+    chantConfident=false;
     if(isFinal){
       chantSay("🎙 Listening · staying on "+VERSES[idx].type+" — keep chanting, or tap your verse to resync.");
       chantStatus(text);
@@ -1947,8 +1989,8 @@ function matchHeard(text,isFinal){
   }
   if(best<0){
     /* No 2-word sequence anywhere in the forward window: show what
-       was heard, move nothing. */
-    chantLastScore=0;
+       was heard, move nothing — no match, so the Heard bar stays visible. */
+    chantLastScore=0;chantConfident=false;
     if(isFinal){
       chantSay("🎙 Listening · staying on "+VERSES[idx].type+" — keep chanting, or tap your verse to resync.");
       chantStatus(text);
@@ -1959,6 +2001,11 @@ function matchHeard(text,isFinal){
     return;
   }
   chantLastScore=bestSeq; /* rarity/probability is no longer shown (Match row removed) */
+  /* Confidence for the Heard bar: a strong (3-word) or locked
+     (4-word) sequence counts as confident (>50%) — hide the bar
+     and show only the highlighted main page. A 2-word tentative
+     match is not confident: the bar stays visible. */
+  chantConfident=bestSeq>=3;
   var tier=bestSeq>=4?"confirmed":bestSeq===3?"strong":"maybe";
   var seqLabel=" · "+bestSeq+"-word sequence ("+tier+")";
   /* Hit rules: 2 words = tentative live follow only (interim);
@@ -2040,9 +2087,15 @@ function matchHeard(text,isFinal){
     chantStatus(text);
   }else if(confirming){
     /* Confirmed on the current verse: re-centre it on screen too, so
-       the screen follows even when the highlight itself does not move. */
+       the screen follows even when the highlight itself does not move.
+       BUG FIX (Dec 12): a final lock used to leave the locked verse's
+       words in chantFinal, so the next verse's first words tied with
+       the old verse in the forward window and the app stayed stuck on
+       the old verse ("not matching"). Clear the buffer on a final
+       lock — karaoke state (chantWordConfirmed) is separate, so the
+       rest of this verse still lights up correctly. */
     chantLiveTentative=!isFinal;
-    if(isFinal)chantTentativeFrom=idx;
+    if(isFinal){chantTentativeFrom=idx;if(bestSeq>=3)chantFinal=""}
     updateActive(true);
     chantSay("🎙 Listening · ✓ "+VERSES[idx].type+" — following you"+seqLabel+(isFinal?"":" (live)")+".");
     chantStatus(text);
@@ -2064,6 +2117,21 @@ function chantUnsupportedMsg(){
      never pre-claim a browser is unable to listen. Report the specific failure. */
   return "This browser could not start listening on this device. Check mic permission for this site, make sure you are online, then tap the mic again — or tap a verse to follow along manually.";
 }
+/* No-result watchdog (Dec 12 bug fix): if the mic is on but no
+   recognition result arrives, silence must never look like the app
+   is broken. After 8s with no result, say so visibly in the chant
+   line. Cleared on the first result and on stop. */
+var chantNoResultTimer=0,chantHeardAny=false,chantRestartFails=0,chantRestartWindow=0;
+function armChantWatchdog(){
+  clearChantWatchdog();
+  chantNoResultTimer=setTimeout(function(){
+    chantNoResultTimer=0;
+    if(chantListening&&!chantHeardAny){
+      chantSay("🎙 Listening… no words heard yet — speak clearly into the mic, or check mic permission for this site.");
+    }
+  },8000);
+}
+function clearChantWatchdog(){if(chantNoResultTimer){clearTimeout(chantNoResultTimer);chantNoResultTimer=0}}
 function startMic(){
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){chantSay(chantUnsupportedMsg());return}
@@ -2101,6 +2169,11 @@ function startRecognition(SR){
     recognition.maxAlternatives=1;
     recognition.onaudiostart=recognition.onsoundstart=recognition.onspeechstart=function(){if(chantListening)markHearing()};
     recognition.onresult=function(ev){
+      /* A bad verse/result must never silently kill the stream:
+         any exception here is swallowed by the browser, so catch it
+         and say so visibly instead of going quiet. */
+      try{
+      chantHeardAny=true;clearChantWatchdog();
       markHearing();
       var interim="";
       for(var i=ev.resultIndex;i<ev.results.length;i++){
@@ -2116,6 +2189,9 @@ function startRecognition(SR){
          last best match stays put. */
       if(interim.trim()){
         matchHeard((chantFinal?chantFinal+" ":"")+interim.trim(),false);
+      }
+      }catch(err){
+        chantSay("🎙 Listening hiccup — still trying. Keep chanting, or tap your verse to resync.");
       }
     };
     recognition.onerror=function(ev){
@@ -2134,13 +2210,29 @@ function startRecognition(SR){
     };
     recognition.onend=function(){
       /* Chrome stops recognition after ~60s of speech or a pause;
-         restart silently while the user is still chanting. */
-      if(chantListening&&recognition){try{recognition.start()}catch(e){}}
+         restart silently while the user is still chanting. If the
+         restart itself keeps failing (e.g. iOS killing the session),
+         say so visibly after 3 rapid failures instead of looping
+         silently forever. */
+      if(!chantListening||!recognition)return;
+      try{recognition.start();chantRestartFails=0}
+      catch(e){
+        var now=Date.now();
+        if(now-chantRestartWindow>5000){chantRestartWindow=now;chantRestartFails=1}
+        else chantRestartFails++;
+        if(chantRestartFails>=3){
+          stopChant(true);
+          chantSay("Mic stopped — tap the mic to restart listening.");
+        }else{
+          setTimeout(function(){if(chantListening&&recognition){try{recognition.start()}catch(e2){}}},400);
+        }
+      }
     };
     recognition.start();
     requestWake();
-    var hh2=$("chantHeard");if(hh2)hh2.textContent="—";
-    chantListening=true;
+    var hh2=$("chantHeard");if(hh2)hh2.textContent=""; /* no "--" placeholder */
+    chantConfident=false;updateHeardBar(); /* fresh utterance: bar visible again */
+    chantListening=true;chantHeardAny=false;armChantWatchdog();
     $("micBtn").classList.add("listening");
     $("chantLine").classList.add("listening");
     if(isMobile())setChrome(true,false);
@@ -2528,7 +2620,7 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
+window.__chantTest={matchHeard:matchHeard,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
 KAND_CACHE[4]=VERSES;
 loadState();
 buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();measureChrome();
