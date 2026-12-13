@@ -17,17 +17,19 @@ a complete Kand — Chant Along's forward window assumes contiguous verses.
 | Kand | File | Verses | Dohas | Status |
 |---|---|---|---|---|
 | Bal Kand | `bal-kand.json` | 1,955 | 361 | **Complete** |
-| Ayodhya Kand | `ayodhya-kand-part1.json` + `ayodhya-kand-part2.json` | 171 + 146 = 317 | 33 + 29 | **Partial — large gaps** (see below). No merged `ayodhya-kand.json` yet. |
+| Ayodhya Kand | `ayodhya-kand.json` | 1,649 | 326 | **Complete** (merged Dec 12, 2026 — see below) |
 | Aranya Kand | `aranya-kand.json` | 356 | 46 | **Complete** |
 | Kishkindha Kand | `kishkindha-kand.json` | 193 | 30 | **Complete** |
 | Sundar Kand | `../sundarkand.json` | 343 | 60 | **Complete** (pre-existing) |
-| Lanka Kand | `lanka-kand.json` | 185 | 30 of 121 | **Partial prefix** (dohas 1–30) |
+| Lanka Kand | `lanka-kand.json` | 803 | 121 | **Complete** (merged Dec 12, 2026 — see below) |
 | Uttar Kand | `uttar-kand.json` | 874 | 130 | **Complete** (merged from parts) |
 
-Delivered total (other 6 Kands): 3,879 verses in final files + 317 in Ayodhya parts =
-4,196 verses. Whole book (all 7 Kands) once finished: ~10,900 verses by the usual
-counting (this build's unit counting gives ~10,500–11,000 depending on chhand/doha
-conventions — see per-Kand caveats).
+Delivered total (other 6 Kands): **5,218 verses in final files** (Bal 1,955 +
+Ayodhya 1,649 + Aranya 356 + Kishkindha 193 + Lanka 803 + Uttar 874). Whole book
+(all 7 Kands): 5,218 + Sundar 343 = **5,561 verses** by this build's unit counting
+(the usual ~10,900 figure counts chhand lines and other units differently — see
+per-Kand caveats; the per-doha-group coverage below is what matters: every doha
+position in every Kand is present, none missing).
 
 ## Per-Kand detail
 
@@ -46,23 +48,47 @@ conventions — see per-Kand caveats).
   not missing text; a full per-verse diff vs a second complete text has not been
   done. Proofread vs printed Gita Press before production use, as with Sundarkand.
 
-### Ayodhya Kand — PARTIAL (dohas 1–33 and 164–192 only)
-- Parts: `ayodhya-kand-part1.json` (171 verses, dohas 1–33, AK-001…AK-171) and
-  `ayodhya-kand-part2.json` (146 verses, dohas 164–192, placeholder IDs AK-901…;
-  renumber on merge). No merged `ayodhya-kand.json` — the gaps are too large to
-  ship as one file.
-- **Missing: doha positions 34–163 (~650 verses) and 193–326 (~700 verses).**
-  Expected whole-Kand total: 326 dohas, ~1,647 verses (ramayana.com).
-- Why: the first full-Kand attempt hit the output cap; the slice retry found the
-  primary source (ramcharit.in Ayodhya) is truncated at doha 33 and divyachadhava
-  ends at doha 48. Continuation route (documented in `AYODHYA-PART1-NOTES.md`):
-  tulsiramayan.com episode pages as primary for doha 34+, with
-  divyachadhava / dharmagya (complete Kand, IAST) / IIT Kanpur Heritage as
-  cross-checks; ancientknowledge.in parts cover 164+ (used for part 2).
-- Part 1 sources: ramcharit.in (primary), divyachadhava, dharmagya, ramayana.com,
-  IITK RCM/2.34. Part 2 sources: old.ancientknowledge.in parts 27–30 (primary),
-  hindi-kavita.com, dharmagya.app. Both parts verified: JSON parses, IDs unique,
-  no empty fields, 10 spot-checks each.
+### Ayodhya Kand — COMPLETE (merged Dec 12, 2026)
+- `ayodhya-kand.json` (2.1 MB), working files `ayodhya-kand.tsv`,
+  `build_merge_ayodhya_lanka.py`. Merged from `ayodhya-part1.tsv` (dohas 0–33,
+  171 verses) + 10 slices in `slices/ayodhya-*.tsv` (dohas 34–163 and 193–326)
+  + `ayodhya-part2.tsv` (dohas 164–192, 146 verses; placeholder IDs AK-901…
+  renumbered on merge). Old part JSONs kept as history; the merged file is
+  the source of truth.
+- **1,649 verses: chaupai 1,306, doha 313, soratha 14, chhand 13, shloka 3.
+  Doha positions 0–326, all present, none missing. IDs AK-001…AK-1649.**
+  Groups closing with chhand + soratha: 25, 50, 75, 100, 126, 151, 176, 201,
+  226, 251, 276, 301, 326. No colophon verse (sources close with a prose iti
+  statement after soratha 326).
+- Merge normalisation (text untouched): soratha-after-chhand sub_number set to
+  the sequential position in the group (6) — groups 25, 50, 75, 151, 226, 251
+  changed from 1 to 6; groups 100, 126, 176, 201, 276, 301, 326 already used 6
+  (majority + part-2 precedent). Trailing empty 7th column in part 1 and slice
+  144–163 dropped.
+- Slice sources: tulsiramayan.com episode pages (primary, dohas 34–163),
+  old.ancientknowledge.in parts 27–49 (primary, 164–192 and 193–326),
+  cross-checks dharmagya.app, IIT Kanpur Heritage RCM/2.N, divyachadhava,
+  ramayana.com, GRETIL, vedapath.app, livepanditji, hindifiles. Part 1/2
+  sources as before (ramcharit.in primary for 1–33; ancientknowledge +
+  hindi-kavita for 164–192).
+- Verification: JSON parses; IDs unique/sequential AK-001…AK-1649; no empty
+  fields, no U+FFFD, no duplicate texts; every doha group 1–326 has exactly
+  one closer. **13 spot-checks vs a second source, all verbatim** (Dec 12,
+  2026): doha 33, chaupai 34.1, doha 63, chaupai 64.1, chaupai 107.3 (+ doha
+  107), doha 119 (+ chaupai 119.1 "देअहि", 119.3 "जौं पे"), doha 123, chaupai
+  163.3, chaupai 192.3, chhand 326, soratha 326 — checked against IIT Kanpur
+  Heritage, vedapath.app, tulsiramayan.com, thevyasa.in (Gita Press scans),
+  ancientknowledge.in, Manas Piyush (archive.org).
+- **Caveats (recorded in the JSON `unverified`):** total 1,649 vs
+  ramayana.com's 1,647 — 2-verse counting-convention difference (cf. Uttar
+  874 vs 872), not missing text. Doha 33 variant: tulsiramayan reads
+  "होत प्रातु मुनिबेष धरि"; part 1's "होत प्रात" kept — confirmed by IITK,
+  vedapath, anantasatsang. Residual orthographic risks flagged by slice
+  builders: dohas 154–157 (1925 edition, normalised to Gita Press), doha 280
+  (tulsiramayan-only in its slice), dohas 288–291 chaupais 1–3 (from IAST),
+  274.1 "प्रनामु", 151.1 "मुकुटु", 307.1 "अमिअँ" (Gita Press print scans vs
+  five digital sources reading "अमिअ"). Proofread vs printed Gita Press
+  before production use.
 
 ### Aranya Kand — COMPLETE
 - `aranya-kand.json` (458 KB), working files `raw_ark.tsv`, `build_ark.py`.
@@ -88,22 +114,46 @@ conventions — see per-Kand caveats).
   second source (full list in notes). `unverified: []`. Colophon excluded
   by design.
 
-### Lanka Kand — PARTIAL PREFIX (dohas 1–30 of 121)
-- `lanka-kand.json` (230 KB), working files `raw_lanka.tsv`, `build_lanka.py`,
-  notes `LANKA-KAND-NOTES.md`.
-- 185 verses: chaupai 137, doha 40, soratha 5, shloka 3. IDs LK-001…LK-185.
-  `total_dohas: 30` counts only the delivered prefix; the numbering note says so.
-  Structure found: doubles at 11, 12, 13, 15, 17, 22; 16 = doha क + soratha ख;
-  doha 23 has SIX entries (क–छ, corrected from the primary's 23च).
-- **Missing: doha positions 31–121, ~615 verses** (expected whole-Kand total
-  ~800 verses / 121 dohas, ramayana.com). Continuation: same primary source
-  (ramcharit.in lines 1399–6171), append to `raw_lanka.tsv`, update asserts in
-  `build_lanka.py`, re-run. Known doubles ahead are listed in the notes.
-- Primary: ramcharit.in Lanka (lines 0–1399). Cross-checks: tulsiramayan.com,
-  IIT Kanpur, Pustak.org, vedapath.app, divyachadhava.com, anantasatsang.org,
-  thevyasa.in, hinduhistory.in. 10+ spot-checks vs a second source.
-  `unverified` records a conflicting "273 verses" figure (not used) and minor
-  orthographic variants.
+### Lanka Kand — COMPLETE (merged Dec 12, 2026)
+- `lanka-kand.json` (1018 KB), working files `lanka-kand.tsv`,
+  `build_merge_ayodhya_lanka.py`. Merged from `raw_lanka.tsv` (dohas 0–30,
+  185 verses) + 5 slices in `slices/lanka-*.tsv` (dohas 31–121). The old
+  prefix-only JSON was overwritten by the merged file (same name, same IDs
+  LK-001…LK-185 for the prefix, extended to LK-803).
+- **803 verses: chaupai 570, doha 150, soratha 9, chhand 71, shloka 3. Doha
+  positions 0–121, all present, none missing. IDs LK-001…LK-803.**
+  Double doha positions: 11, 12, 13, 15, 17 (क/ख), 16 (doha क + soratha ख),
+  22, 31, 32, 34, 35, 38, 48, 60, 74, 101, 109, 114, 117, 119, 120, 121 (क/ख);
+  23 has SIX entries (क–छ); 33 (soratha क/ख); 80 has three (क/ख/ग); 116 has
+  four (क–घ); 118 has three (क/ख/ग). Groups 101, 111, 113, 115 are
+  chhand-only. No colophon verse (source ends with prose: मासपारायण marker +
+  Sanskrit iti line).
+- Merge normalisation (text untouched): chhand sub_number recomputed to the
+  sequential position within its group (prefix convention: chhand 41 = sub 5,
+  49 = sub 6). The new slices had numbered chhands 1, 2, … among themselves;
+  34 chhand subs changed (groups 71, 78, 79, 81, 82–100, 102–104, 106, 107,
+  109, 121); chhand-only groups 101/111/113/115 unaffected.
+- Slice sources: ramcharit.in Lanka (primary, lines 1399–6171, read end-to-end)
+  with tulsiramayan.com, IIT Kanpur Heritage RCM/6.N, vedapath.app,
+  Pustak.org (Gita Press), thevyasa.in, anantasatsang.org, divyachadhava,
+  hindifiles, naamjapsathi, GRETIL, livepanditji, occultguide as cross-checks.
+  (Groups 83–90 rest on vedapath/tulsiramayan/ITRANS/occultguide after a
+  ramcharit.in 429; chaupais 48.2, 48.3, 49.1–49.5 are tulsiramayan-only in
+  their checks — recorded in the JSON `unverified`.)
+- Verification: JSON parses; IDs unique/sequential LK-001…LK-803; no empty
+  fields, no U+FFFD, no duplicate texts; every doha group 1–121 has ≥1 closer.
+  **14 spot-checks vs a second source, all verbatim** (Dec 12, 2026): doha 30,
+  chaupai 31.1, doha 50, chaupai 51.1, doha 70, chaupai 71.1, chhand 86, doha
+  86, chhand 101, dohas 101क/101ख, chaupai 103.3, doha 121क, doha 121ख, and
+  all six entries of doha 23 (क–छ) — checked against IIT Kanpur Heritage,
+  vedapath.app, tulsiramayan.com, thevyasa.in (Gita Press scans),
+  ancientknowledge.in, ramcharit.in, shriramcharitmanas.in.
+- **Caveats (recorded in the JSON `unverified`):** total 803 vs
+  ramayana.com's ~800 — small counting-convention difference (naamjapsathi
+  states 802); divyachadhava/anantasatsang's "273 verses" is a different
+  counting and is not used. Minor orthographic variants between editions
+  exist throughout (e.g. तरहिं/तरिहिं, माया बस/माया बल); majority Gita Press
+  reading kept. Proofread vs printed Gita Press before production use.
 
 ### Uttar Kand — COMPLETE (merged)
 - `uttar-kand.json` (1.07 MB), merged from `uttar-kand-part1.json` (393 verses,
@@ -122,18 +172,21 @@ conventions — see per-Kand caveats).
   written from memory was caught, deleted, and rebuilt from source.
 
 ## What remains to finish the book
-1. **Ayodhya Kand:** dohas 34–163 (~650 verses) and 193–326 (~700 verses), then
-   merge parts 1+2+new into `ayodhya-kand.json` with renumbered IDs.
-   Route: tulsiramayan.com episode pages (primary, doha 34+), ancientknowledge.in
-   (164+), dharmagya/IITK cross-checks. Work in doha-range slices (≤~30 doha
-   positions per run) — full-Kand single runs hit the output cap twice.
-2. **Lanka Kand:** dohas 31–121 (~615 verses) via ramcharit.in lines 1399–6171,
-   appended to the existing TSV/build script.
-3. **Proofread pass** (recommended before production TTS/listening): printed
+1. **Nothing missing — all 7 Kands are complete** (Dec 12, 2026): every doha
+   position in every Kand is present. Bal 1,955 (361), Ayodhya 1,649 (326),
+   Aranya 356 (46), Kishkindha 193 (30), Sundar 343 (60), Lanka 803 (121),
+   Uttar 874 (130) — 5,561 verses by this build's unit counting.
+2. **Proofread pass** (recommended before production TTS/listening): printed
    Gita Press vs these files, especially chandrabindu placement; resolve the
-   Bal (1,955 vs 1,951/1,947) and Uttar (874 vs 872) count differences with a
-   per-verse diff vs a second complete text.
-4. **App wiring:** the PWA Kand loader already fetches `kands/*.json` with a
-   graceful fallback; once Ayodhya/Lanka are complete, upload the six files
-   alongside `sundarkand.json` (static files, upload once) and the Kands list
-   will work end-to-end. Do not ship the Ayodhya part files as a complete Kand.
+   Bal (1,955 vs 1,951/1,947), Ayodhya (1,649 vs 1,647), Lanka (803 vs ~800)
+   and Uttar (874 vs 872) count differences with a per-verse diff vs a second
+   complete text; re-read the slice-flagged Ayodhya stretches (dohas 154–157,
+   280, 288–291) and Lanka stretches (48.2–49.5, groups 83–90).
+3. **App wiring:** the PWA Kand loader already fetches `kands/*.json` with a
+   graceful fallback; upload the six files alongside `sundarkand.json`
+   (static files, upload once) and the Kands list will work end-to-end.
+   Verified copies of `ayodhya-kand.json` and `lanka-kand.json` were placed in
+   `~/workspace/ramayan-dev-deploy/kands/` on Dec 12, 2026 (Kishkindha, Bal,
+   Aranya, Uttar still to be copied there after their own verification pass).
+   Note: the deploy root stays flat; `kands/*.json` are fetched at startup.
+4. **Sundarkand audio / Chant Along:** unchanged — see `~/workspace/ramayan-production/README.md`.
