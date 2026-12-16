@@ -6,9 +6,9 @@
 
 - **Source of truth:** GitHub `vocalty/akhand-ramayan`, branch `main`.
 - **Live site (Pages, auto-deployed):** **https://akhand-ramayan.pages.dev/** (verified Dec 12, 2026)
-- **Legacy live site (Workers):**
+- **Legacy live site (Workers, fallback only):**
   `https://fragrant-term-c9fb.newssandeep.workers.dev/` — kept live
-  until the Pages URL is verified, then retired as the primary link.
+  as a fallback; Pages is the primary link.
 - **Layout and naming rules:** `../STRUCTURE.md`.
 - Deploy files (index, data, icons, service worker) stay at the
   folder root — see `STRUCTURE.md` §1 for why they must not be nested.
@@ -33,8 +33,8 @@ GitHub repo and deploys every push to `main` automatically
    dashboard for the deployment: it should say the deploy
    succeeded and show the Pages URL.
 6. **Verify live:** open the Pages URL on your phone (iPhone
-   Safari) — verses render, Kand list shows the right
-   ready/not-ready state, Chant Along listens, settings persist.
+   Safari) — verses render, all 7 Kands are listed and load, Chant
+   Along listens, settings persist.
    Pull down / close and reopen the tab to get the new version —
    the service worker can hold the old one for a moment.
 7. **Tell Sandeep** what changed, the live URL, and what to test.
@@ -45,7 +45,7 @@ GitHub repo and deploys every push to `main` automatically
 |---|---|---|
 | `index.html` | The whole app | Often — this is what updates most |
 | `sundarkand.json` | All 343 Sundarkand verses | Rarely |
-| `kands/*.json` | Other Kand datasets, when verified complete | Rarely |
+| `kands/*.json` | All 7 Kand datasets (Bal 1,955 · Ayodhya 1,649 · Aranya 356 · Kishkindha 193 · Sundar 343 · Lanka 803 · Uttar 874 = 6,173 verses), verified complete | Rarely |
 | `manifest.webmanifest` | PWA name, icons, theme colour | Rarely |
 | `sw.js` | Service worker (offline + install) | Rarely |
 | `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `favicon-32.png`, `icon.svg` | Diya icons | Almost never |
@@ -111,7 +111,7 @@ address, then open the site.
 No passwords or tokens go in any file here. Logins are done in
 your own browser, on Cloudflare's / GitHub's own pages.
 
-## What was verified (Dec 12, 2026)
+## What was verified (Dec 12, 2026; READMEs refreshed Dec 16, 2026)
 
 - `wrangler.toml` is valid; `npx wrangler deploy --dry-run`
   passed without logging in or touching the live site.
@@ -121,4 +121,10 @@ your own browser, on Cloudflare's / GitHub's own pages.
   and verified live (renders श्री रामचरितमानस, Sundar Kand, Shloka 1).
 - The GitHub repo `vocalty/akhand-ramayan` holds the full project
   (app, Kand data, icons, docs, scripts). The Pages auto-deploy
-  connection is being set up; its URL is https://akhand-ramayan.pages.dev/ above until verified.
+  connection is live and verified: pushes to `main` deploy to
+  https://akhand-ramayan.pages.dev/ (Dec 12, 2026, commits up to
+  `bb839b2` — all 7 Kands, Chant Along for all Kands).
+- Dec 16, 2026: root README, `kands/README.md`, `AUTOMATION.md`,
+  and this file refreshed to the Dec 12 state (6,173 verses, Pages
+  live); the stale "PART 1 ONLY" note in `kands/uttar-kand.json`
+  was removed — the file has been merged complete since Dec 12.

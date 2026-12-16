@@ -1,15 +1,22 @@
 # Chant Along — device test checklist
 
-Build: `index.html` (self-contained, 343 Sundarkand verses) — upload to the
-dev URL as usual: Workers & Pages → Upload static files → rename to `index.html`.
-Dev URL: https://fragrant-term-c9fb.newssandeep.workers.dev/ (HTTPS required — the
-microphone will not work on plain HTTP, and the preview host cannot run it).
+Build: `index.html` + the Kand JSONs — all 7 Kands, 6,173 verses
+(Bal 1,955 · Ayodhya 1,649 · Aranya 356 · Kishkindha 193 · Sundar 343 ·
+Lanka 803 · Uttar 874), Chant Along for all Kands since Dec 12, 2026
+(commit `84b809b`). Live site: https://akhand-ramayan.pages.dev/
+(legacy fallback: https://fragrant-term-c9fb.newssandeep.workers.dev/).
+HTTPS required — the microphone will not work on plain HTTP, and the
+preview host cannot run it. No upload step: push to GitHub `main` and
+Pages auto-deploys; open the live URL, close and reopen the tab to get
+the new version (the service worker can hold the old one briefly).
 
-Listen mode is still a silent simulation (no real audio yet — audio work parked).
-This test is for **Chant Along only**.
+Listen mode has no real recitation audio yet (audio work parked Dec 12,
+2026) — it advances as a timed simulation unless a chapter/verse audio
+file is present. This test is for **Chant Along only**.
 
 ## Before you start
-- [ ] Uploaded the new `index.html` and opened the live dev URL (not the wireframe preview).
+- [ ] Opened the live URL (https://akhand-ramayan.pages.dev/) after the
+      push deployed — close and reopen the tab to get the new version.
 - [ ] Phone/laptop has internet (recognition is done by Google's servers, not on-device).
 - [ ] Quiet room, one person chanting, phone ~30 cm from your mouth.
 
@@ -137,10 +144,11 @@ kept at `archive/releases/ramayan-app-final-2026-12-12.zip`):
    to showing the Hindi meaning with a note, and nothing else breaks).
 5. State is remembered on the device: night mode, text size, speed,
    meaning language, last verse and saved verses survive a reload.
-6. Other Kands: tapping Bal/Ayodhya/etc. in the Kand list shows
-   "<Kand> data is not added yet — Sundar Kand is ready." and stays on
-   Sundar Kand (verified in the lab, Dec 12, 2026). Only Sundar Kand
-   ships in this build.
+6. Other Kands: all 7 Kands ship in this build (Dec 12, 2026) — tapping
+   Bal / Ayodhya / Aranya / Kishkindha / Lanka / Uttar in the Kand list
+   loads that Kand's verses and Chant Along follows in it, same as
+   Sundar Kand. (Before Dec 12 only Sundar Kand shipped; the other
+   Kands showed "<Kand> data is not added yet — Sundar Kand is ready.")
 
 ## 7. Android phone — Chrome (expected: works, like laptop Chrome)
 1. Same as laptop Chrome. Allow mic (first time only). Chant SK-009 — highlight and screen should follow.
