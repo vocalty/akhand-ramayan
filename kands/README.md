@@ -1,6 +1,6 @@
-# Ramcharitmanas — Kand datasets (other 6 Kands)
+# Ramcharitmanas — Kand datasets (all 7 Kands)
 
-Built Dec 12, 2026. Same schema as `../sundarkand.json` (Sundar Kand, 343 verses, already done):
+Built Dec 12, 2026; refreshed Dec 16, 2026. Same schema as `../sundarkand.json` (Sundar Kand, 343 verses, already done):
 per verse `id, sequence, type, number, sub_number, text_devanagari, meaning_hindi,
 meaning_source, transliteration_roman, meaning_english` (+ `doha_label` on multi-verse
 doha positions). `number` = the numbered doha group the verse belongs to; opening
@@ -9,8 +9,11 @@ shlokas are `number: 0`. Transliteration is programmatic IAST (fallback mapping 
 simple-Hindi paraphrases checked against the source's bhavarth; English meanings are
 faithful 1–2 sentence paraphrases. Verse text is Tulsidas (16th c., public domain),
 Gita Press-collated; **no verse text was invented anywhere**. App loader: the PWA
-fetches `kands/<name>-kand.json`; a file marked PARTIAL below must not be treated as
-a complete Kand — Chant Along's forward window assumes contiguous verses.
+fetches `kands/<name>-kand.json` for Bal/Ayodhya/Aranya/Kishkindha/Lanka/Uttar and
+`../sundarkand.json` for Sundar Kand; a file marked PARTIAL below must not be treated as
+a complete Kand — Chant Along's forward window assumes contiguous verses. (A
+byte-identical copy of `sundarkand.json` also sits in this folder; the root file is
+the one the app fetches — do not edit one copy without the other.)
 
 ## Status at a glance
 
@@ -24,12 +27,15 @@ a complete Kand — Chant Along's forward window assumes contiguous verses.
 | Lanka Kand | `lanka-kand.json` | 803 | 121 | **Complete** (merged Dec 12, 2026 — see below) |
 | Uttar Kand | `uttar-kand.json` | 874 | 130 | **Complete** (merged from parts) |
 
-Delivered total (other 6 Kands): **5,218 verses in final files** (Bal 1,955 +
+Delivered total (other 6 Kands): **5,830 verses in final files** (Bal 1,955 +
 Ayodhya 1,649 + Aranya 356 + Kishkindha 193 + Lanka 803 + Uttar 874). Whole book
-(all 7 Kands): 5,218 + Sundar 343 = **5,561 verses** by this build's unit counting
+(all 7 Kands): 5,830 + Sundar 343 = **6,173 verses** by this build's unit counting
 (the usual ~10,900 figure counts chhand lines and other units differently — see
 per-Kand caveats; the per-doha-group coverage below is what matters: every doha
-position in every Kand is present, none missing).
+position in every Kand is present, none missing). Verified by
+`bash scripts/validate.sh` from the repo root: "TOTAL: 6173 verses across 7 files".
+(An earlier version of this file said 5,218 / 5,561 — that arithmetic was wrong;
+the per-Kand counts above are the correct ones.)
 
 ## Per-Kand detail
 
@@ -175,18 +181,18 @@ position in every Kand is present, none missing).
 1. **Nothing missing — all 7 Kands are complete** (Dec 12, 2026): every doha
    position in every Kand is present. Bal 1,955 (361), Ayodhya 1,649 (326),
    Aranya 356 (46), Kishkindha 193 (30), Sundar 343 (60), Lanka 803 (121),
-   Uttar 874 (130) — 5,561 verses by this build's unit counting.
+   Uttar 874 (130) — 6,173 verses by this build's unit counting.
 2. **Proofread pass** (recommended before production TTS/listening): printed
    Gita Press vs these files, especially chandrabindu placement; resolve the
    Bal (1,955 vs 1,951/1,947), Ayodhya (1,649 vs 1,647), Lanka (803 vs ~800)
    and Uttar (874 vs 872) count differences with a per-verse diff vs a second
    complete text; re-read the slice-flagged Ayodhya stretches (dohas 154–157,
    280, 288–291) and Lanka stretches (48.2–49.5, groups 83–90).
-3. **App wiring:** the PWA Kand loader already fetches `kands/*.json` with a
-   graceful fallback; upload the six files alongside `sundarkand.json`
-   (static files, upload once) and the Kands list will work end-to-end.
-   Verified copies of `ayodhya-kand.json` and `lanka-kand.json` were placed in
-   `~/workspace/ramayan-dev-deploy/kands/` on Dec 12, 2026 (Kishkindha, Bal,
-   Aranya, Uttar still to be copied there after their own verification pass).
-   Note: the deploy root stays flat; `kands/*.json` are fetched at startup.
-4. **Sundarkand audio / Chant Along:** unchanged — see `~/workspace/ramayan-production/README.md`.
+3. **App wiring: done.** All seven Kand files are in this repo
+   (`kands/*.json` plus root `sundarkand.json`), the PWA Kand loader
+   fetches them at startup, and Chant Along works for all Kands (live
+   since Dec 12, 2026, commit `84b809b`). Note: the deploy root stays
+   flat; `kands/*.json` are fetched at startup.
+4. **Sundarkand audio / Chant Along:** audio is parked in favour of
+   Chant Along (Dec 12, 2026) — see the root README and
+   `~/workspace/ramayan-production/README.md`.
