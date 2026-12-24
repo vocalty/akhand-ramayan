@@ -1,0 +1,16 @@
+name = "akhand-ramayan-live"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# One LiveSession instance per 6-letter share code. Deployed once with
+# `npx wrangler deploy` (login via `npx wrangler login`, done by the user).
+# The Pages project then binds to this namespace in its dashboard
+# (Settings → Bindings → Durable Object, variable LIVE_SESSIONS).
+
+[[durable_objects.bindings]]
+name = "LIVE_SESSIONS"
+class_name = "LiveSession"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["LiveSession"]
