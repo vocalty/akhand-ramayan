@@ -94,10 +94,34 @@ npx wrangler login        # sign in as newssandeep@gmail.com, once
 npx wrangler deploy       # creates the akhand-ramayan-live Worker + namespace
 ```
 
+Two things learned Dec 23, 2026 — do not skip them:
+
+- **Creating the Worker in the Cloudflare dashboard alone does NOT
+  create the namespace.** The dashboard has no way to create a
+  Durable Object namespace, and the picker stays empty ("No Durable
+  Object found") even after the Worker is deployed there. The
+  namespace is only provisioned by `wrangler deploy` with the
+  binding + migration declared in `live-sync-worker/wrangler.toml`.
+- **Free plan: the migration must use `new_sqlite_classes`, not
+  `new_classes`.** With `new_classes` the deploy fails with
+  "In order to use Durable Objects with a free plan, you must
+  create a namespace using a `new_sqlite_classes` migration
+  [code: 10097]". `wrangler.toml` already says `new_sqlite_classes`.
+- **Login from a remote machine / VM:** plain `wrangler login`
+  opens an OAuth link whose callback is `localhost:8976` on the
+  machine running wrangler — a browser anywhere else cannot
+  complete it, and the attempt times out after ~2 minutes. Use
+  `npx wrangler login --device` instead: it prints a code and a
+  verify URL; approve the code in any signed-in browser and the
+  login completes. (Used Dec 23, 2026.)
+
 Verify: `npx wrangler deploy` prints a success line with the Worker
-name `akhand-ramayan-live`. (Local test Dec 23, 2026: `wrangler dev
---local` + curl POST/GET and a WebSocket client — state stored,
-broadcasts received, end signal works.)
+name `akhand-ramayan-live` and the binding
+`env.LIVE_SESSIONS (LiveSession) Durable Object`. (Local test Dec 23,
+2026: `wrangler dev --local` + curl POST/GET and a WebSocket client
+— state stored, broadcasts received, end signal works. Live deploy
+Dec 23, 2026: version `a81605be`, `https://akhand-ramayan-live.newssandeep.workers.dev/`
+answers 200 "Akhand Ramayan Live Share — ok".)
 
 **Step 2 — bind it to the Pages project (once).** In the Cloudflare
 dashboard, as **newssandeep@gmail.com**:
