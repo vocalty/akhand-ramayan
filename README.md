@@ -125,6 +125,21 @@ verse list, karaoke-style, following you verse by verse.
   whole-Kand scan when the local window already found a strong
   3+ match. Repeating a verse still stays on it, and a 2-word guess
   still cannot jump 2+ verses ahead.
+- **Pace flow (Dec 24):** once two verses lock in a row, the app
+  measures your chanting speed (words/sec, smoothed over the last
+  few locks) and the highlight flows at that pace — words light
+  progressively on a ~100 ms clock, in the existing lighter-orange
+  tentative style, and the screen advances verse by verse on the
+  clock, instead of waiting for the recogniser to report each word
+  (which lags a beat and arrives in bursts). The recogniser stays
+  the verifier: a matching result re-anchors the clock and updates
+  the pace; a genuinely different verse snaps the screen to it and
+  stops the flow until two fresh locks. Safety rails: the flow never
+  runs more than one verse ahead of the last verified verse, it
+  freezes after ~3 s with no recognition result, tapping any verse
+  kills it, and repeated disagreement falls back to the purely
+  reactive matching for the rest of the session. It keeps running
+  through the recogniser's ~60 s restart gap.
 - **Live Share (Dec 23):** while chanting, tap **📡 Share live** and
   send the link (`https://akhand-ramayan.pages.dev/?live=CODE`) to
   anyone — they open it on their phone and follow the host's verse

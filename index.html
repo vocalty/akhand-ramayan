@@ -1360,6 +1360,7 @@ function jumpTo(i){
   if(currentTab==="more")return;
   if(chantMode){
     chantFinal="";chantLastScore=0;chantLiveTentative=false;chantConfident=false;
+    flowReset(); /* tap-to-resync kills the pace flow too: the tapped verse is the new anchor, and a fresh run re-measures its pace */
     chantTentativeFrom=idx; /* tap-to-resync: the tapped verse IS the confirmed position — the global scan must not keep skipping everything before the old anchor */
     var rh=$("chantHeard");if(rh)rh.textContent=""; /* resync: fresh utterance, bar visible again */
     updateHeardBar();
@@ -1397,6 +1398,7 @@ function applyKandData(i,list,targetIdx){
        reset the chant state to the new Kand's verse list so the
        2/3/4-word sequence matching, karaoke highlight and follow
        start fresh here; recognition keeps listening on the new Kand. */
+    flowReset(); /* pace flow: pace and verified verse are Kand-specific — a switch re-measures from scratch */
     chantWordConfirmed=0;chantWordTentative=0;chantWordVerse=0;
     chantLiveTentative=false;chantTentativeFrom=idx;chantFinal="";
     chantLastScore=0;chantLastHeard="";chantConfident=false;
@@ -1694,6 +1696,7 @@ function toast(msg){
 }
 function stopChant(silent){
   chantListening=false;chantFinal="";chantLastScore=0;chantLastHeard="";chantLiveTentative=false;chantConfident=false;
+  flowReset(); /* pace flow: mic off ends the flow session (and clears any reactive-fallback latch) */
   chantTentativeFrom=idx; /* stopping (re)anchors the confirmed position at the current verse */
   clearChantWatchdog();
   var hh=$("chantHeard");if(hh)hh.textContent=""; /* restart shows only new words, no "--" placeholder */
@@ -2040,6 +2043,7 @@ function globalBest(heard,minRun){
 function matchHeard(text,isFinal){
   if(!VERSES||!VERSES.length)return; /* no data for this Kand yet — nothing to match */
   var heard=dedupeConsecutive(normWords(text));if(!heard.length)return;
+  flowLastResultAt=flowNow(); /* pace flow: any recogniser result resets the silence clock */
   markHearing();
   var heardContent=contentWords(heard).length;
   chantLastHeard=text;
@@ -2283,6 +2287,230 @@ function matchHeard(text,isFinal){
     chantSay("🎙 Listening… "+chantQuote(text));
     chantStatus(text);
   }
+  /* Pace flow: check this result against the clock (Dec 24). */
+  flowVerify(best,bestSeq,isFinal,advancing,confirming,correcting);
+}
+/* --- Pace flow (Dec 24, 2026) ---
+   The matcher above is purely reactive: the screen only moves when
+   Google's recogniser returns words, so at fast alternating pace the
+   highlight jumps in bursts and freezes whenever the recogniser
+   stalls (network hiccup, the ~60s restart). The pace flow adds a
+   clock that keeps the highlight moving at the chanter's own speed
+   BETWEEN recogniser results — the recogniser becomes the verifier,
+   not the driver.
+   How it works:
+   - PACE: every final lock (final result, 3+ word sequence, advancing
+     or confirming) records a timestamp. Instant pace = the locked
+     verse's word count / seconds since the previous lock (lock to
+     lock is ~one verse duration, because locks land at a similar
+     point inside each verse). Smoothed with an EMA (alpha 0.4,
+     ~last 3-5 locks), clamped to 0.5-5 words/sec. Near-duplicate
+     locks (<2s apart — the same verse confirmed twice in a row)
+     are ignored for pace, so they cannot spike it.
+   - FLOW: after 2 consecutive locks with a measured pace, a ~100ms
+     clock lights the current verse's words progressively at the
+     pace, using the existing tentative ("tent", lighter-orange)
+     class — never confirmed (solid). At the end of a verse it
+     advances one verse on the clock (tentative, like a 2-word
+     interim move) through updateActive(true), so scroll and Live
+     Share follow exactly as they do for a matcher advance.
+   - VERIFY: every recogniser result is checked against the clock
+     (flowVerify, called at the end of matchHeard). Same verse or
+     one ahead: re-anchor the clock to the verified word position
+     (final locks always; interim results use a 3-word lag tolerance,
+     because interim transcripts trail the voice by a beat — without
+     it the highlight would step back on every result). A genuinely
+     different verse (repeat, jump of 2+, correction): the existing
+     matcher logic snaps to it, the flow stops, and 2 fresh locks
+     are needed before it flows again. Verification always wins.
+   - SAFETY: the clock never runs more than ONE verse ahead of the
+     last verified verse; after ~3s with no recogniser result at
+     all it freezes (a pause is a pause, not a cue to scroll on);
+     tapping a verse to resync, switching Kand, or stopping the mic
+     kills the flow; 3 disagreements in one mic session fall back
+     to purely reactive matching for the rest of that session. The
+     clock is a plain interval, independent of the recogniser, so it
+     keeps flowing across the ~60s recogniser restart — exactly
+     when it matters most.
+   - TIME: the flow reads time through flowNow(), which the lab
+     harness can override (flowSetTime) to drive the clock
+     deterministically. Production always uses Date.now(). */
+var FLOW_MIN_WPS=0.5,FLOW_MAX_WPS=5,FLOW_TICK_MS=100,FLOW_SILENCE_MS=3000,FLOW_LAG_TOL=3,FLOW_MAX_AHEAD=1,FLOW_DISABLE_AFTER=3;
+var flowPace=0,flowLocks=0,flowActive=false,flowDisabled=false,flowDisagreements=0;
+var flowVerseStart=0,flowVerseIdx=-1,flowVerseTotal=0,flowLastVerified=-1,flowLastLockAt=0,flowLastResultAt=0;
+var flowTimer=0,flowFrozenAt=0,flowFrozenWords=0,flowTimeOverride=null;
+function flowNow(){return flowTimeOverride!==null?flowTimeOverride:Date.now()}
+function flowVerseWords(i){return (VERSES&&VERSES[i])?normWords(VERSES[i].awadhi).length:0}
+function flowPredictedWords(now){
+  if(!flowPace)return 0;
+  if(flowFrozenAt)return flowFrozenWords;
+  return Math.max(0,(now-flowVerseStart)/1000*flowPace);
+}
+function flowAnchor(now,words){
+  /* Re-anchor the clock so the predicted position equals `words`
+     (the verified word count on the current verse). If the clock is
+     ahead by no more than the lag tolerance, leave it alone — the
+     recogniser trails the voice by a beat, and pulling the
+     highlight back on every result would make it stutter. */
+  if(!flowPace)return;
+  var cur=flowPredictedWords(now);
+  if(words<cur&&cur-words<=FLOW_LAG_TOL)return;
+  flowVerseStart=now-(words/flowPace)*1000;
+  flowFrozenAt=0;
+}
+function flowSetTentative(n){
+  /* Light words from the clock: never below the confirmed count,
+     never below what is already lit (the clock only moves forward
+     within a verse — a verifying result is the only thing that may
+     move it back, via flowAnchor). */
+  if(chantWordVerse!==idx)return;
+  chantWordTentative=Math.max(chantWordConfirmed,chantWordTentative,n);
+  paintWords();
+}
+function flowStartInterval(){
+  if(flowTimer)return;
+  flowTimer=setInterval(function(){flowTick()},FLOW_TICK_MS);
+}
+function flowStop(){
+  flowActive=false;flowFrozenAt=0;
+  if(flowTimer){clearInterval(flowTimer);flowTimer=0}
+}
+function flowReset(){
+  /* Full reset: mic stopped, Kand switched, or tap-to-resync. A new
+     chanting run re-measures its pace from scratch. */
+  flowStop();
+  flowPace=0;flowLocks=0;flowLastVerified=-1;flowLastLockAt=0;flowLastResultAt=0;
+  flowVerseStart=0;flowVerseIdx=-1;flowVerseTotal=0;flowDisagreements=0;flowDisabled=false;
+}
+function flowRecordLock(now){
+  /* A final lock (final result, 3+ word sequence, advancing or
+     confirming). Records the pace sample, marks the verse verified,
+     and aligns the clock to the confirmed word count. Starts the
+     flow once 2 consecutive locks have measured a pace. */
+  var w=flowVerseWords(idx);
+  if(flowLastLockAt>0){
+    var dt=(now-flowLastLockAt)/1000;
+    if(dt>=2){
+      var inst=w/dt;
+      inst=Math.max(FLOW_MIN_WPS,Math.min(FLOW_MAX_WPS,inst));
+      flowPace=flowPace>0?flowPace*0.6+inst*0.4:inst;
+      flowLastLockAt=now;
+    }
+    /* dt<2s: near-duplicate lock on the same verse — ignore for
+       pace (it would spike the estimate), but still count the lock. */
+  }else{
+    flowLastLockAt=now;
+  }
+  flowLocks++;
+  flowLastVerified=idx;
+  /* A final lock is authoritative: align the clock to the confirmed
+     word count exactly (unlike interim re-anchors, no lag tolerance
+     — the pace was just re-measured, so the anchor cannot jump). */
+  if(flowPace){
+    flowVerseStart=now-(chantWordConfirmed/flowPace)*1000;
+    flowFrozenAt=0;
+  }
+  flowVerseIdx=idx;flowVerseTotal=w;
+  if(!flowActive&&!flowDisabled&&flowLocks>=2&&flowPace>0&&chantListening){
+    flowActive=true;flowDisagreements=0;
+    flowStartInterval();
+  }
+  return flowActive;
+}
+function flowVerify(best,bestSeq,isFinal,advancing,confirming,correcting){
+  /* Verification loop: called at the end of matchHeard, after the
+     existing tier logic has run and the branches have moved (or
+     stayed). Compares the verified match against the clock's verse
+     (flowVerseIdx — where the clock was when this result arrived).
+     Verification always wins.
+     `best` is the verified verse (-1 = no match at all). */
+  var now=flowNow();
+  if(best<0)return; /* no match — the flow keeps running on the clock */
+  var hit=isFinal?bestSeq>=3:bestSeq>=2;
+  var isLock=isFinal&&bestSeq>=3&&(advancing||confirming);
+  if(!flowActive){
+    /* Flow not running yet: just collect locks until it can start. */
+    if(isLock)flowRecordLock(now);
+    return;
+  }
+  var flowVerse=flowVerseIdx;
+  var confirm=(best===flowVerse)||(best===flowVerse+1);
+  if(!hit&&!correcting)return; /* weak result, no move — flow keeps running */
+  if(!confirm){
+    /* Disagreement: repeat, jump of 2+, or correction to a verse
+       behind the clock. The existing matcher logic already snapped
+       to it. Stop the flow; a fresh run needs 2 locks. This lock
+       (if it was a final one) counts as the first of the fresh run,
+       without a pace sample — its interval spans the jump. */
+    flowDisagreements++;
+    flowStop();flowLocks=0;flowLastLockAt=0;flowVerseStart=0;flowVerseIdx=-1;flowVerseTotal=0;
+    if(flowDisagreements>=FLOW_DISABLE_AFTER)flowDisabled=true;
+    if(isFinal&&bestSeq>=3){flowLocks=1;flowLastVerified=idx;flowLastLockAt=now}
+    return;
+  }
+  /* Confirm: the clock is (nearly) right. */
+  if(isLock){
+    flowRecordLock(now); /* pace + verified + anchor; flow continues */
+  }else{
+    /* Interim (or a non-locking final) that agrees with the clock:
+       re-anchor to the heard word position, with lag tolerance. */
+    flowAnchor(now,chantWordTentative);
+    flowVerseIdx=idx;flowVerseTotal=flowVerseWords(idx);
+    flowDisagreements=0;
+  }
+  /* Re-assert the display from the clock when the flow is still
+     running, so the highlight reflects the pace — not the heard
+     position, which trails the voice by a beat. */
+  if(flowActive)flowSetTentative(Math.floor(flowPredictedWords(now)));
+}
+function flowTick(now){
+  now=(typeof now==="number")?now:flowNow();
+  if(!flowActive||!chantListening||!chantMode||flowDisabled)return;
+  if(!flowPace||flowLocks<2)return;
+  /* The verse moved without the flow (media key, or a matcher path
+     the flow did not see): stop rather than light the wrong verse. */
+  if(flowVerseIdx!==idx){flowStop();return}
+  /* Silence freeze: no recogniser result for ~3s → freeze the
+     predicted position (no lighting change, no advance) until the
+     next result. A pause is a pause, not a cue to scroll on. */
+  if(flowLastResultAt&&now-flowLastResultAt>FLOW_SILENCE_MS){
+    if(!flowFrozenAt){flowFrozenAt=now;flowFrozenWords=flowPredictedWords(now)}
+    return;
+  }
+  if(flowFrozenAt){
+    /* A result arrived since the freeze (flowLastResultAt is recent
+       again): resume from the frozen position. The next verifying
+       result re-anchors the clock to the true position. */
+    flowVerseStart=now-(flowFrozenWords/flowPace)*1000;
+    flowFrozenAt=0;
+  }
+  var total=flowVerseTotal;
+  if(total<=0)return;
+  var w=flowPredictedWords(now);
+  if(w>=total){
+    /* End of the verse on the clock. Cap: never more than one verse
+       ahead of the last verified verse. */
+    if(idx>=flowLastVerified+FLOW_MAX_AHEAD||idx+1>=VERSES.length){
+      /* Hold at the end of the verse (all words lit tentatively)
+         and wait for verification. */
+      flowSetTentative(total);
+      return;
+    }
+    /* Advance one verse on the clock — tentative, like a 2-word
+       interim move, so the matcher can still correct it back to the
+       last verified verse (chantTentativeFrom stays there). */
+    var over=w-total;
+    idx++;
+    chantLiveTentative=true;
+    chantTentativeFrom=flowLastVerified;
+    flowVerseIdx=idx;flowVerseTotal=flowVerseWords(idx);
+    flowVerseStart=now-(over/flowPace)*1000;
+    updateActive(true);
+    total=flowVerseTotal;
+    if(total<=0)return;
+    w=flowPredictedWords(now);
+  }
+  flowSetTentative(Math.floor(w));
 }
 /* --- Live Share (Dec 23, 2026) ---
    HOST: the phone that is listening broadcasts its position (Kand +
@@ -3025,7 +3253,7 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
+window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
 KAND_CACHE[4]=VERSES;
 loadState();
 buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();measureChrome();
