@@ -13,4 +13,4 @@ class_name = "LiveSession"
 
 [[migrations]]
 tag = "v1"
-new_classes = ["LiveSession"]
+new_sqlite_classes = ["LiveSession"]
