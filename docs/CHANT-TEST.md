@@ -164,10 +164,11 @@ For the Jan 2 event: two readers alternate stanza by stanza, quickly.
    stays on it and re-lights its words — it must not jump away.
 4. If the screen ever lands on the wrong verse, keep chanting the
    right one — the 3rd/4th word corrects a tentative move.
-5. Lab check (Dec 23, jsdom harness, 17/17): the 4 known Dec 12
-   clips still land (BK-039, BK-1010, BK-1855, SK-149); fast 2-word
-   advances move to the next verse; repeats stay; a 2-word guess
-   cannot jump 2+ verses ahead; a 3-word match still moves 2 ahead.
+5. Lab check (Dec 24, jsdom harness, 26/26 — see §10): the 4 known
+   Dec 12 clips still land (BK-039, BK-1010, BK-1855, SK-149); fast
+   2-word advances move to the next verse; repeats stay; a 2-word
+   guess cannot jump 2+ verses ahead; a 3-word match still moves
+   2 ahead.
 
 ## 9. Live Share — host phone + follower phone / projector (new, Dec 23, 2026)
 Needs the one-time Cloudflare setup first (see docs/DEPLOY.md) —
@@ -190,6 +191,43 @@ until then Share live says "isn't set up yet".
 6. Lab check (Dec 23): same jsdom harness — viewer follows to a
    verse, follows the host across Kands, shows the end message;
    local Durable Object test (POST/GET/WebSocket/end) passes.
+
+## 10. Pace flow — the highlight keeps up with your chanting speed (new, Dec 24, 2026)
+For the Jan 2 event: once the app has locked onto your voice twice in a
+row, it measures how fast you chant and the highlight flows at that
+speed — the words light up as you sing them, instead of waiting for
+the recogniser to report each word (which lags a beat and arrives in
+bursts). The recogniser keeps checking in the background and corrects
+the flow whenever it disagrees.
+1. On the phone, open any Kand, tap 🎙 Chant Along, tap the mic.
+2. Chant two verses at your normal event pace. Expected: after the
+   second verse locks, the words in the current verse start lighting
+   (lighter orange, like a tentative match) **on their own, between
+   recogniser results** — a steady flow, not bursts.
+3. Keep chanting at the same pace. Expected: the screen advances to
+   the next verse on the clock, at your pace, and keeps flowing.
+   The highlight should stay roughly with your voice, not run ahead
+   of it or lag a verse behind.
+4. Pause for ~4 seconds, then resume. Expected: the flow freezes
+   while you are silent (no words light, no advance) and resumes
+   from the right place when you chant again.
+5. Jump back: chant an earlier verse. Expected: the screen snaps to
+   it and the flow restarts there after two fresh locks.
+6. Tap any verse to resync. Expected: the flow stops immediately and
+   follows from the verse you tapped.
+7. Lab check (Dec 24, jsdom harness, **26/26** — the Dec 23 suite
+   plus 9 new pace-flow tests): no flow before 2 locks; words light
+   progressively on the clock with no new results; the verse advances
+   on the clock at the measured pace; the flow freezes after ~3 s of
+   recognition silence and unfreezes on the next result; a verifying
+   result re-anchors the clock and corrects drift; a wrong-verse
+   verification snaps back and stops the flow; the flow never gets
+   more than 1 verse ahead of the last verified verse; tap-to-resync
+   kills the flow; the flow survives a simulated recogniser restart
+   (the ~60 s onend restart gap is exactly when it matters most).
+   Run it yourself: `cd scripts && npm install jsdom && node
+   chant-harness.js` (jsdom is a dev-only test dependency; the app
+   itself has no dependencies).
 
 ## If it fails — send me this
 - Which device + browser (e.g. "iPhone Safari", "laptop Chrome").
@@ -262,11 +300,17 @@ first line and it locks.
   on the last matched verse — it never un-scrolls or jumps back. The
   highlight never jumps backward past a confirmed verse and never wraps
   from the last verse to the first.
-- Karaoke word timing is recognition-based, not audio-synced: a word lights when
-  Google's recogniser reports it, which lags your voice by a beat — it will not
-  land exactly on the sung beat, and a misheard or skipped word may leave one word
-  unlit until the next words catch up (up to 2 skipped words are tolerated). A word
-  lights only in verse order; chanting a later word early will not light it.
+- Karaoke word timing is recognition-based until the pace flow locks
+  on (see §10), then pace-based: after two consecutive verse locks
+  the app measures your chanting speed and lights words on a clock
+  at that pace, so it lands close to the sung beat. Before the flow
+  locks on, a word lights when Google's recogniser reports it, which
+  lags your voice by a beat — it will not land exactly on the sung
+  beat, and a misheard or skipped word may leave one word unlit
+  until the next words catch up (up to 2 skipped words are
+  tolerated). A word lights only in verse order; chanting a later
+  word early will not light it. Flow words are always lighter orange
+  (tentative) until a final result confirms them solid.
 - No audio is recorded or uploaded by the app; recognition audio goes to Google's
   servers (Chrome's Web Speech API), per Chrome's design.
 
