@@ -44,6 +44,8 @@ GitHub repo and deploys every push to `main` automatically
 | File | What it is | Changes? |
 |---|---|---|
 | `index.html` | The whole app | Often — this is what updates most |
+| `functions/api/live/[[path]].js` | Pages Function: forwards `/api/live/*` to the LiveSession Durable Object | With Live Share changes |
+| `live-sync-worker/` | The Durable Object Worker source (deployed separately — see below) | With Live Share changes |
 | `sundarkand.json` | All 343 Sundarkand verses | Rarely |
 | `kands/*.json` | All 7 Kand datasets (Bal 1,955 · Ayodhya 1,649 · Aranya 356 · Kishkindha 193 · Sundar 343 · Lanka 803 · Uttar 874 = 6,173 verses), verified complete | Rarely |
 | `manifest.webmanifest` | PWA name, icons, theme colour | Rarely |
@@ -73,6 +75,56 @@ GitHub repo and deploys every push to `main` automatically
 - **Wrong account / wrong repo:** the Pages project must be
   connected to `vocalty/akhand-ramayan`, branch `main`, on the
   Cloudflare account for **newssandeep@gmail.com**.
+
+## Live Share — one-time setup (Dec 23, 2026)
+
+Live Share (host phone broadcasts, viewers follow at `?live=CODE`)
+needs a Cloudflare Durable Object. The code is in the repo and rides
+the normal push, but the Object itself must be created once, and the
+Pages project must be told about it once. Until then the app works
+fine for chanting on one phone, and Share live / viewer links say
+plainly "live not set up yet" instead of pretending to share.
+
+**Step 1 — deploy the Durable Object Worker (once).** From the
+`live-sync-worker/` folder, with Node.js 18+:
+
+```sh
+cd live-sync-worker
+npx wrangler login        # sign in as newssandeep@gmail.com, once
+npx wrangler deploy       # creates the akhand-ramayan-live Worker + namespace
+```
+
+Verify: `npx wrangler deploy` prints a success line with the Worker
+name `akhand-ramayan-live`. (Local test Dec 23, 2026: `wrangler dev
+--local` + curl POST/GET and a WebSocket client — state stored,
+broadcasts received, end signal works.)
+
+**Step 2 — bind it to the Pages project (once).** In the Cloudflare
+dashboard, as **newssandeep@gmail.com**:
+
+1. Workers & Pages → select the Pages project (**akhand-ramayan**).
+2. Settings → Bindings → Add → **Durable Object**.
+3. Variable name: `LIVE_SESSIONS`.
+4. Durable Object namespace: select `akhand-ramayan-live` /
+   class `LiveSession`.
+5. Save, then redeploy the Pages project (any push to `main` does it;
+   a binding only takes effect on a new deployment).
+
+**Step 3 — verify live.** On two phones: host opens the site, taps
+🎙 Chant Along, taps the mic, chants, taps **📡 Share live**, copies
+the link. Viewer opens the link — it should show "🔴 Following live"
+and move with the host. If the host sees "isn't set up yet", Step 1
+or 2 is missing; if the viewer sees "session not found", the code in
+the link is wrong or the host stopped sharing.
+
+**How it works:** `functions/api/live/[[path]].js` forwards
+`/api/live/<CODE>` (GET state / POST position) and
+`/api/live/<CODE>/ws` (WebSocket) to the `LiveSession` object
+(`live-sync-worker/src/index.js`), one instance per 6-letter code.
+State is only `{kand, idx, type, updatedAt}` — no accounts, no
+personal data. Sessions go stale 90 s after the host's last
+heartbeat and end explicitly when the host stops sharing. The
+service worker never caches `/api/*` (see `sw.js`).
 
 ## Legacy fallback only — manual Workers upload / Wrangler
 

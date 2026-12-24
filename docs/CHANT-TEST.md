@@ -153,6 +153,44 @@ kept at `archive/releases/ramayan-app-final-2026-12-12.zip`):
 ## 7. Android phone — Chrome (expected: works, like laptop Chrome)
 1. Same as laptop Chrome. Allow mic (first time only). Chant SK-009 — highlight and screen should follow.
 
+## 8. Fast chanting — two readers alternating (new, Dec 23, 2026)
+For the Jan 2 event: two readers alternate stanza by stanza, quickly.
+1. On the phone, open Bal Kand, tap 🎙 Chant Along, tap the mic.
+2. Chant verse by verse at event pace — do not pause between verses.
+   Expected: the highlight and the screen snap to each new verse
+   **immediately** (no smooth glide lagging a verse behind). Two
+   words of the next verse are enough for the screen to move.
+3. Repeat a verse: chant the same verse twice. Expected: the screen
+   stays on it and re-lights its words — it must not jump away.
+4. If the screen ever lands on the wrong verse, keep chanting the
+   right one — the 3rd/4th word corrects a tentative move.
+5. Lab check (Dec 23, jsdom harness, 17/17): the 4 known Dec 12
+   clips still land (BK-039, BK-1010, BK-1855, SK-149); fast 2-word
+   advances move to the next verse; repeats stay; a 2-word guess
+   cannot jump 2+ verses ahead; a 3-word match still moves 2 ahead.
+
+## 9. Live Share — host phone + follower phone / projector (new, Dec 23, 2026)
+Needs the one-time Cloudflare setup first (see docs/DEPLOY.md) —
+until then Share live says "isn't set up yet".
+1. **Host:** iPhone Safari, open the live site, tap 🎙 Chant Along,
+   tap the mic, chant a few verses, tap **📡 Share live**. Copy the
+   link (`https://akhand-ramayan.pages.dev/?live=CODE`). The row
+   should read "🔴 Live · waiting for viewers", then "🔴 Live · 1
+   watching" once the follower opens it.
+2. **Follower:** open the link on a second phone. Expected: it shows
+   "🔴 Following live · <Kand> · <verse>" and its screen moves with
+   the host, verse by verse, with no mic. Tap Leave to exit.
+3. **Projector:** open the same link on a laptop, full screen, no
+   mic — the hall sees the verse the readers are on.
+4. **Across Kands:** host switches Kand (Kands tab) and keeps
+   chanting — the follower should switch Kand too and follow there.
+5. **Stop:** host taps the mic off (or Stop) — the follower should
+   see "Live session ended". Host chanting on its own phone is never
+   affected if the network drops; it just stops broadcasting.
+6. Lab check (Dec 23): same jsdom harness — viewer follows to a
+   verse, follows the host across Kands, shows the end message;
+   local Durable Object test (POST/GET/WebSocket/end) passes.
+
 ## If it fails — send me this
 - Which device + browser (e.g. "iPhone Safari", "laptop Chrome").
 - Screenshot of the status line under the player (it shows Heard / Match / sequence rarity).
