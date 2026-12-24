@@ -8,9 +8,11 @@ All 7 Kands, 6,173 verses, in one PWA.
   (kept live as a fallback; Pages is the primary link)
 - **Source of truth:** GitHub `vocalty/akhand-ramayan`, branch `main`.
   Cloudflare Pages auto-deploys every push to `main` — a push *is* a deploy.
-- **Status (Dec 16, 2026, commit `bb839b2`):** all 7 Kands complete
+- **Status (Dec 23, 2026):** all 7 Kands complete
   (6,173 verses, verified — see [Kand data](#kand-data--6173-verses)).
-  Chant Along works for all Kands. Verse text has **not** yet had a
+  Chant Along works for all Kands, with fast-chant following for
+  alternating readers and a shareable Live Share link (see below).
+  Verse text has **not** yet had a
   printed Gita Press proofread pass — recommended before the
   Jan 2–3, 2027 Akhand Ramayan event.
 - **Rulebook:** [STANDARDS.md](STANDARDS.md) is the single authority.
@@ -112,6 +114,31 @@ verse list, karaoke-style, following you verse by verse.
   silently. A start failure shows "Mic didn't start — tap Chant Along
   again".
 - **Tap any verse to resync** — listening follows from there.
+- **Fast chanting (Dec 23):** for the Jan 2 event, where two readers
+  alternate stanza by stanza and the pace is quick — the screen now
+  snaps to the matched verse instantly instead of gliding (smooth
+  scrolling queued behind each advance and lagged a verse or two),
+  a 2-word interim match on the *immediately next* verse advances
+  right away (chanting is sequential and 2-word sequences are ~95%
+  unique, so this is safe; it stays tentative, so the 3rd/4th word
+  can still correct it), and a final result no longer forces a
+  whole-Kand scan when the local window already found a strong
+  3+ match. Repeating a verse still stays on it, and a 2-word guess
+  still cannot jump 2+ verses ahead.
+- **Live Share (Dec 23):** while chanting, tap **📡 Share live** and
+  send the link (`https://akhand-ramayan.pages.dev/?live=CODE`) to
+  anyone — they open it on their phone and follow the host's verse
+  live, no mic and no login, or project it from a laptop while the
+  phone listens. The host's phone broadcasts its Kand + verse to a
+  Cloudflare Durable Object on every verse change (plus a 5-second
+  heartbeat); viewers follow over WebSocket with 1-second polling
+  as fallback, across Kand changes too. The host's chanting never
+  blocks on the network, and stopping the mic (or tapping Stop)
+  ends the session for viewers. Needs a one-time Cloudflare setup
+  — deploy the `live-sync-worker` Durable Object Worker and bind it
+  to the Pages project as `LIVE_SESSIONS` (see
+  [docs/DEPLOY.md](docs/DEPLOY.md)); until then the app says plainly
+  that live sharing isn't set up yet instead of pretending to share.
 - **iPhone Safari does listen** (tested by Sandeep, Dec 12, 2026).
   Test in Safari, **not** the Home Screen app — Apple does not allow
   speech recognition from an installed home-screen app; the app says
@@ -344,12 +371,32 @@ Kebab-case, no spaces, dated versions `YYYY-MM-DD`. Kand data:
   counts and features, stale Sundar-only wording removed, Uttar
   "PART 1 ONLY" note cleaned up (the file has been merged complete
   since Dec 12).
+- **Dec 23, 2026 — fast chanting + Live Share.** Instant scroll in
+  Chant Along, 2-word interim advance to the immediately next verse,
+  leaner global scan (no whole-Kand scan on a final with a strong
+  local match), single pending scroll re-check. New **📡 Share live**:
+  host broadcasts Kand + verse to a Cloudflare Durable Object
+  (`live-sync-worker/`), viewers follow at `?live=CODE` over
+  WebSocket with polling fallback; `/api/live/*` bypasses the service
+  worker cache; shell cache bumped to `shell-v3`. Verified in the lab
+  (17/17: the 4 known Dec 12 clips still land, fast 2-word advances,
+  repeat/distant-jump guards intact, viewer follows across Kands)
+  and live against a local Durable Object (POST/GET/WebSocket/end).
+  Needs the one-time Cloudflare setup before it works on the live
+  site (see [docs/DEPLOY.md](docs/DEPLOY.md)).
 
 ## Open items (not yet done)
 
+1. **One-time Cloudflare setup for Live Share** (Dec 23): deploy the
+   `live-sync-worker` Durable Object Worker and bind it to the Pages
+   project as `LIVE_SESSIONS` — see [docs/DEPLOY.md](docs/DEPLOY.md).
+   Until then, chanting works on the host phone but sharing reports
+   "not set up yet".
+
 1. **Gita Press proofread pass** of all 7 Kands (see caveats above).
-2. **Sandeep's live iPhone retest** of Chant Along after `bb839b2`
-   (BK-031 and the YouTube-audio / own-voice tests).
+2. **Sandeep's live iPhone retest** of Chant Along after the Dec 23
+   build (BK-031, fast alternating chanting, and a two-phone Live
+   Share test: host phone listening, second phone following).
 3. **Sundarkand audio:** v4 A/B Colab test still to be run and judged
    by Sandeep; no audio files in the repo yet.
 4. **Real one-time-code email service** for personalisation (current

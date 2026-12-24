@@ -2,7 +2,7 @@
    - Precaches app shell & Sundar Kand JSON for 100% offline launch
    - Stale-while-revalidate for Kand JSONs & Google Fonts
    - Cache-first with HTTP 206 Range-request support for offline audio */
-const SHELL_CACHE = "ramcharitmanas-shell-v2";
+const SHELL_CACHE = "ramcharitmanas-shell-v3"; /* v3 (Dec 23): Live Share build — instant chant scroll, next-verse fast advance, live-row UI */
 const DATA_CACHE = "ramcharitmanas-data-v1";
 const AUDIO_CACHE = "ramcharitmanas-audio-v1";
 
@@ -77,6 +77,10 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
+
+  /* Live Share (Dec 23): /api/live/* is real-time host/viewer sync —
+     never cache it, never serve it stale. Always network. */
+  if (url.origin === self.location.origin && url.pathname.startsWith("/api/")) return;
 
   if (/\.(mp3|m4a|wav|ogg|aac)(\?|$)/i.test(url.pathname)) {
     event.respondWith(handleAudioRequest(req));

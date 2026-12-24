@@ -109,6 +109,25 @@ body.chanting .chant-detail{display:block}
 .chant-line.listening .dot{background:#dc2626;animation:blink 1.2s ease-in-out infinite}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
 #chantLineText{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Live Share row (Dec 23): host shares a live link while chanting;
+   viewers follow it. Shown in Chant Along once the mic is on, and
+   always in viewer mode. */
+.live-row{display:flex;align-items:center;gap:8px;padding:0 0 6px;font-size:13px;font-weight:700;color:var(--maroon2);flex-wrap:wrap}
+.live-row[hidden]{display:none}
+.live-btn{padding:8px 14px;border-radius:999px;border:1.5px solid var(--saffron);background:var(--saffron);color:#fff;font-weight:800;font-size:13.5px;min-height:38px;white-space:nowrap}
+.live-btn.ghost{background:var(--card);color:var(--maroon2)}
+body.night .live-btn.ghost{color:#fdba74}
+.live-link-wrap{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
+.live-link-wrap[hidden]{display:none}
+#liveLink{flex:1;min-width:0;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink)}
+.live-viewer-wrap{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+.live-viewer-wrap[hidden]{display:none}
+.live-dot-red{flex:none;width:9px;height:9px;border-radius:50%;background:#dc2626;animation:blink 1.2s ease-in-out infinite}
+.live-status{color:var(--muted);font-weight:700}
+#liveViewerLabel{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.live-viewer .chant-line{display:flex}
+body.live-viewer .chant-detail{display:none}
+body.live-viewer #micBtn{display:none}
 .exit-chant{display:none;flex:none;align-items:center;padding:9px 15px;border-radius:999px;border:1.5px solid var(--saffron);color:var(--saffron);font-weight:800;font-size:14px;min-height:40px;background:var(--card)}
 body.chanting .exit-chant{display:inline-flex}
 body.chanting #prevBtn,body.chanting #nextBtn,body.chanting #speedBtn,body.chanting #fontBtn{display:none}
@@ -736,6 +755,20 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
     <div class="chant-detail" id="chantDetail" hidden>
       <div class="heard-row"><span class="heard-label">Heard:</span><span id="chantHeard"></span></div>
     </div>
+    <div class="live-row" id="liveRow" hidden>
+      <button type="button" class="live-btn" id="liveShareBtn">📡 Share live</button>
+      <span class="live-link-wrap" id="liveLinkWrap" hidden>
+        <input id="liveLink" readonly aria-label="Live share link">
+        <button type="button" class="live-btn" id="liveCopyBtn">Copy</button>
+        <button type="button" class="live-btn ghost" id="liveStopBtn">Stop</button>
+      </span>
+      <span class="live-viewer-wrap" id="liveViewerWrap" hidden>
+        <span class="live-dot-red" aria-hidden="true"></span>
+        <span id="liveViewerLabel">Following live…</span>
+        <button type="button" class="live-btn ghost" id="liveLeaveBtn">Leave</button>
+      </span>
+      <span class="live-status" id="liveStatus"></span>
+    </div>
     <div class="kand-progress">
       <span id="progLabel">Bal Kand • Doha 1</span>
       <span class="track"><span class="fill" id="progFill" style="display:block"></span></span>
@@ -1120,6 +1153,9 @@ function updateActive(scroll){
   saveSoon();
   if(scroll)scrollActive();
   updateRecenterPill();
+  /* Live Share host: broadcast the new position on every verse change
+     (advances, corrections, tap-to-resync). Never blocks chanting. */
+  if(liveHostCode&&chantListening)liveHostPost();
 }
 function updateProgress(){
   var total=totalDur(),done=VERSES.slice(0,idx).reduce(function(s,v){return s+verseDur(v)},0)+elapsed,pct=total?done/total:0;
@@ -1136,8 +1172,16 @@ function updateProgress(){
 }
 function pickBehavior(dist){
   if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)return "auto";
-  return dist>window.innerHeight*(chantMode?1.1:2.5)?"auto":"smooth";
+  /* Fast chanting (Dec 23): in Chant Along — and for live viewers — the
+     screen must snap to the verse instantly. A smooth scroll takes
+     ~half a second and queues behind the next advance, so fast
+     chanting always lags a verse or two behind. Listen mode keeps
+     the smooth glide. */
+  if(chantMode||liveViewer)return "auto";
+  return dist>window.innerHeight*2.5?"auto":"smooth";
 }
+var scrollRecheckT=0; /* one pending scroll re-check at most (Dec 23): fast
+   advances used to stack a 700ms re-check per verse */
 function scrollActive(){
   var c=$("verses"),a=c.querySelector(".verse.active");
   if(!a)return;
@@ -1155,8 +1199,12 @@ function scrollActive(){
     safeScroll(c,{top:t2,behavior:pickBehavior(Math.abs(t2-c.scrollTop))});
   }
   /* Mobile Safari can interrupt a smooth scroll (toolbar/chrome moves).
-     If the active verse is still off-screen shortly after, scroll again. */
-  setTimeout(function(){
+     If the active verse is still off-screen shortly after, scroll again.
+     One pending re-check at most — fast advances used to stack one per
+     verse (Dec 23). */
+  if(scrollRecheckT)clearTimeout(scrollRecheckT);
+  scrollRecheckT=setTimeout(function(){
+    scrollRecheckT=0;
     var el=$("verses").querySelector(".verse.active");
     if(!el||!chantListening&&!playing)return;
     if(chantMode&&Date.now()<chantManualUntil)return;
@@ -1658,9 +1706,11 @@ function stopChant(silent){
   $("chantLine").classList.remove("listening");
   if(!playing)releaseWake();
   updateRecenterPill();
+  paintLiveRow(); /* mic off: the Share live row goes away */
   if(!silent){setChrome(false,false);chantSay("Not listening — tap the mic to chant. Your place: "+VERSES[idx].type+".");}
 }
 function setMode(mode,autoMic){
+  if(mode==="chant"&&liveViewer){toast("You're following a live session — tap Leave first to chant along.");return}
   if(mode==="chant"&&(!VERSES||!VERSES.length)){
     /* No data for this Kand yet: graceful "not added yet", never a crash. */
     toast(KANDS[currentKand]+" data is not added yet — pick a Kand that is ready.");
@@ -1680,7 +1730,7 @@ function setMode(mode,autoMic){
     var eh=$("chantHeard");if(eh)eh.textContent="";
     chantSay("Tap mic to chant · "+KANDS[currentKand]+" · tap a verse to resync.");
     if(autoMic)startMic();
-  }else{stopChant(true);setChrome(false,false);setTimeout(measureChrome,420)}
+  }else{liveStopHost();stopChant(true);setChrome(false,false);setTimeout(measureChrome,420)}
   setTimeout(scrollActive,80);
 }
 function normWords(t){return (t||"").replace(/[।॥.,!?;:"'()\-]/g," ").split(/\s+/).filter(Boolean)}
@@ -2037,17 +2087,19 @@ function matchHeard(text,isFinal){
      strong true match elsewhere. Run the whole-Kand scan when
      (a) cold start — no confirmed position yet (idx 0, nothing
      confirmed), go straight to global; (b) the forward window
-     found nothing; (c) this is a final result, so a far verse
-     scoring >=2 more than the near best can rescue a wrong
-     position instead of anchoring near it; or (d) the local best
-     is only a weak 2-word tentative (Dec 12, catch-up fix) — an
-     interim must be able to rescue a wrong tentative too, not
-     only a final. Prefer the global
+     found nothing; or (c) the local best is only a weak 2-word
+     tentative (Dec 12, catch-up fix) — an interim must be able to
+     rescue a wrong tentative too, not only a final. Prefer the global
      verse when it scores >=4 (beats a local 2), when it beats
      the local best by >=2, or on cold start when it ties or
-     beats the local best. */
+     beats the local best.
+     FAST-CHANT change (Dec 23): a final result no longer forces the
+     scan when the local window already found a strong (3+) match —
+     the whole-Kand scan on every final was the biggest per-result
+     cost during fast chanting, and a 3-word sequence is ~99.6%
+     unique, so a strong local match is trustworthy on its own. */
   var coldStart=(idx===0&&chantTentativeFrom===0&&!chantLiveTentative&&chantWordConfirmed===0);
-  if((coldStart||best<0||isFinal||bestSeq<=2)&&heardContent>=3){
+  if((coldStart||best<0||bestSeq<=2)&&heardContent>=3){
     var g=globalBest(heard,3);
     if(g.best>=0){
       /* No forward match at all: jump the whole book on a global
@@ -2081,12 +2133,21 @@ function matchHeard(text,isFinal){
        elsewhere: stay, re-light below, do not jump. */
     best=idx;bestSeq=curRun.run;bestSeqWords=curRun.words;
   }
-  if(best!==idx&&lockedVerse&&bestSeq<=2&&!isFinal){
+  if(best!==idx&&lockedVerse&&bestSeq<=2&&!isFinal&&best!==idx+1){
     /* A weak 2-word tentative NEVER pulls the page off a locked verse
        — even when the locked verse does not contain those words.
        The user may just be starting the next verse; the page stays
        until a 3rd word (strong) or a final arrives. One word of lag,
-       never a jump to the wrong verse. */
+       never a jump to the wrong verse.
+       FAST-CHANT exception (Dec 23): the IMMEDIATELY NEXT verse is
+       exempt. Chanting is sequential, and 2-word sequences are ~95%
+       unique, so a 2-word run on idx+1 is almost never a false
+       positive — and it stays tentative, so the 3rd/4th word can
+       still correct it. Without this, fast chanting lagged a full
+       verse behind on every advance. Jumps of 2+ verses still need
+       3+ words, and the repeat-emphasis guard above (locked verse
+       runs >= best) still wins when the heard words genuinely match
+       the locked verse at least as well. */
     best=idx;bestSeq=curRun.run;
   }
   if(best<0){
@@ -2223,6 +2284,191 @@ function matchHeard(text,isFinal){
     chantStatus(text);
   }
 }
+/* --- Live Share (Dec 23, 2026) ---
+   HOST: the phone that is listening broadcasts its position (Kand +
+   verse) to a Cloudflare Durable Object; anyone with the link
+   follows in real time — no mic, no login, no account. The link is
+   https://akhand-ramayan.pages.dev/?live=CODE (6 letters/digits).
+   VIEWER: opens ?live=CODE, loads the host's Kand, and follows the
+   host's verse over WebSocket (polling every 1s if the socket drops).
+   The host never blocks on the network: a failed POST is dropped
+   silently and the next heartbeat (every 5s) retries. If the
+   Durable Object binding is not set up yet, the first POST answers
+   503 "live not set up yet" and the UI says so plainly instead of
+   pretending to share. */
+var LIVE_API="/api/live/";
+var liveHostCode="", liveHostTimer=0;
+var liveViewer=false, liveViewerCode="", liveViewerWS=null, liveViewerPoll=0, liveViewerLastSeen=0, liveViewerFetchFailed=false;
+function liveCode(){var abc="ABCDEFGHJKMNPQRSTUVWXYZ23456789",s="";for(var i=0;i<6;i++)s+=abc[Math.floor(Math.random()*abc.length)];return s}
+function liveShareUrl(){return location.origin+location.pathname+"?live="+liveHostCode}
+function liveHostPost(first){
+  if(!liveHostCode||!chantListening)return;
+  var body={kand:currentKand,idx:idx,type:VERSES[idx]?VERSES[idx].type:"",ts:Date.now()};
+  try{
+    fetch(LIVE_API+liveHostCode,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),keepalive:true})
+    .then(function(r){return r.json().catch(function(){return null})})
+    .then(function(d){
+      if(!d||!liveHostCode)return;
+      if(d.error){if(d.error==="live not set up yet")liveNotSetup();return}
+      if(typeof d.viewers==="number"){
+        var st=$("liveStatus");
+        if(st)st.textContent="🔴 Live · "+(d.viewers===0?"waiting for viewers":d.viewers+(d.viewers===1?" watching":" watching"));
+      }
+      if(first){var li=$("liveLink");if(li)li.value=liveShareUrl();paintLiveRow()}
+    }).catch(function(){});
+  }catch(e){}
+}
+function liveStartHost(){
+  if(liveHostCode)return liveHostCode;
+  if(!/^https?:$/.test(location.protocol)){toast("Live sharing needs the site online — open the Pages link, not a downloaded file.");return ""}
+  if(!chantListening){toast("Tap the mic first — live sharing follows what the mic hears.");return ""}
+  var saved=""; try{saved=localStorage.getItem("ramayan-live-host")||""}catch(e){}
+  liveHostCode=(/^[A-Z0-9]{6}$/.test(saved))?saved:liveCode();
+  try{localStorage.setItem("ramayan-live-host",liveHostCode)}catch(e){}
+  var st0=$("liveStatus"); if(st0)st0.textContent="🔴 Starting live…";
+  paintLiveRow();
+  liveHostPost(true);
+  if(liveHostTimer)clearInterval(liveHostTimer);
+  liveHostTimer=setInterval(function(){liveHostPost(false)},5000);
+  chantSay("🔴 Sharing live — send the link to anyone who should follow along.");
+  return liveHostCode;
+}
+function liveStopHost(){
+  if(liveHostTimer){clearInterval(liveHostTimer);liveHostTimer=0}
+  if(liveHostCode){
+    var code=liveHostCode;
+    try{fetch(LIVE_API+code,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kand:currentKand,idx:idx,end:true,ts:Date.now()}),keepalive:true}).catch(function(){})}catch(e){}
+    liveHostCode="";
+  }
+  try{localStorage.removeItem("ramayan-live-host")}catch(e){}
+  var st=$("liveStatus"); if(st)st.textContent="";
+  paintLiveRow();
+}
+function liveNotSetup(){
+  var wasHosting=!!liveHostCode;
+  if(liveHostTimer){clearInterval(liveHostTimer);liveHostTimer=0}
+  liveHostCode="";
+  try{localStorage.removeItem("ramayan-live-host")}catch(e){}
+  paintLiveRow();
+  if(wasHosting)toast("Live sharing isn't set up yet — one-time Cloudflare step needed (Durable Object + binding). Chanting still works on this phone.");
+  chantSay("Live sharing isn't set up yet — chanting still works on this phone.");
+}
+function paintLiveRow(){
+  var row=$("liveRow"); if(!row)return;
+  var show=liveViewer||(chantMode&&chantListening);
+  row.hidden=!show;
+  if(!show)return;
+  var sb=$("liveShareBtn"); if(sb)sb.style.display=liveViewer?"none":"";
+  var vw=$("liveViewerWrap"); if(vw)vw.hidden=!liveViewer;
+  var lw=$("liveLinkWrap"); if(lw)lw.hidden=!(liveHostCode&&!liveViewer);
+  if(liveHostCode&&!liveViewer){var li=$("liveLink");if(li)li.value=liveShareUrl()}
+}
+function liveStartViewer(code){
+  code=(code||"").toUpperCase();
+  if(!/^[A-Z0-9]{6}$/.test(code)){toast("That live link looks wrong — check the code and try again.");return}
+  var hosted=""; try{hosted=localStorage.getItem("ramayan-live-host")||""}catch(e){}
+  if(hosted===code){toast("This is your live session — share the link and others can follow.");return}
+  liveViewerCode=code; liveViewer=true;
+  document.body.classList.add("live-viewer");
+  chantSay("🔴 Joining live session "+code+"…");
+  paintLiveRow();
+  liveViewerFetch();
+  liveViewerConnectWS();
+}
+function liveViewerFetch(){
+  if(!liveViewer||!liveViewerCode)return;
+  fetch(LIVE_API+liveViewerCode).then(function(r){return r.json().catch(function(){return null})}).then(function(d){
+    if(!liveViewer||!liveViewerCode)return;
+    if(!d)return;
+    liveViewerFetchFailed=false;
+    if(d.error==="live not set up yet"){liveViewerNotSetup();return}
+    if(d.missing){liveViewerMissing();return}
+    if(d.ended){liveViewerEnded();return}
+    liveApplyState(d);
+  }).catch(function(){
+    if(!liveViewerFetchFailed){liveViewerFetchFailed=true;chantSay("Couldn't reach the live session — check your connection.")}
+  });
+}
+function liveViewerConnectWS(){
+  if(!liveViewer||!liveViewerCode||typeof WebSocket==="undefined")return;
+  liveViewerStopPoll();
+  var proto=location.protocol==="https:"?"wss://":"ws://";
+  var ws;
+  try{ws=new WebSocket(proto+location.host+LIVE_API+liveViewerCode+"/ws")}catch(e){liveViewerStartPoll();return}
+  liveViewerWS=ws;
+  ws.onopen=function(){liveViewerStopPoll()};
+  ws.onmessage=function(ev){
+    var d=null; try{d=JSON.parse(ev.data)}catch(e){}
+    if(d)liveApplyState(d);
+  };
+  ws.onclose=function(){liveViewerWS=null;if(liveViewer&&liveViewerCode){liveViewerStartPoll();setTimeout(function(){if(liveViewer&&liveViewerCode)liveViewerConnectWS()},5000)}};
+  ws.onerror=function(){try{ws.close()}catch(e){}};
+}
+function liveViewerStartPoll(){
+  if(liveViewerPoll)return;
+  liveViewerPoll=setInterval(liveViewerFetch,1000);
+}
+function liveViewerStopPoll(){if(liveViewerPoll){clearInterval(liveViewerPoll);liveViewerPoll=0}}
+function liveApplyState(s){
+  if(!s)return;
+  if(s.end){liveViewerEnded();return} /* end signal carries no idx — check it first */
+  if(typeof s.idx!=="number")return;
+  liveViewerLastSeen=Date.now();
+  if(s.kand!==currentKand){
+    pickKand(s.kand).then(function(ok){
+      if(!liveViewer)return;
+      if(ok)liveSetVerse(s.idx);
+      else chantSay("The host moved to "+KANDS[s.kand]+", but that chapter isn't available on this device yet.");
+    });
+    return;
+  }
+  liveSetVerse(s.idx);
+}
+function liveSetVerse(i){
+  if(i<0||i>=VERSES.length)return;
+  if(i!==idx){idx=i;elapsed=0;updateActive(true)}
+  var label=KANDS[currentKand]+" · "+(VERSES[idx]?VERSES[idx].type:"");
+  chantSay("🔴 Following live · "+label+" — host's phone is listening.");
+  var ll=$("liveViewerLabel"); if(ll)ll.textContent="Following live · "+label;
+}
+function liveViewerEnded(){
+  liveViewerStopPoll();
+  if(liveViewerWS){try{liveViewerWS.close()}catch(e){} liveViewerWS=null}
+  liveViewerCode="";
+  chantSay("Live session ended — the host stopped sharing.");
+  var ll=$("liveViewerLabel"); if(ll)ll.textContent="Session ended";
+}
+function liveViewerMissing(){
+  liveViewerStopPoll();
+  if(liveViewerWS){try{liveViewerWS.close()}catch(e){} liveViewerWS=null}
+  liveViewerCode="";
+  chantSay("Live session not found — check the link and try again.");
+  var ll=$("liveViewerLabel"); if(ll)ll.textContent="Session not found";
+}
+function liveViewerNotSetup(){
+  liveViewerStopPoll();
+  if(liveViewerWS){try{liveViewerWS.close()}catch(e){} liveViewerWS=null}
+  liveViewerCode="";
+  chantSay("Live sharing isn't set up yet on this site — the host's phone still works on its own.");
+  var ll=$("liveViewerLabel"); if(ll)ll.textContent="Live sharing not set up yet";
+}
+function liveLeaveViewer(){
+  liveViewerStopPoll();
+  if(liveViewerWS){try{liveViewerWS.close()}catch(e){} liveViewerWS=null}
+  liveViewer=false; liveViewerCode="";
+  document.body.classList.remove("live-viewer");
+  chantSay("Tap the mic and chant.");
+  paintLiveRow();
+}
+$("liveShareBtn").addEventListener("click",function(){liveStartHost()});
+$("liveCopyBtn").addEventListener("click",function(){
+  var li=$("liveLink");
+  var url=li?li.value:liveShareUrl();
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(function(){toast("✓ Live link copied — share it anywhere.")}).catch(function(){if(li){li.select();toast("Link selected — copy it now.")}})}
+  else if(li){li.select();try{document.execCommand("copy");toast("✓ Live link copied — share it anywhere.")}catch(e){toast(url)}}
+});
+$("liveStopBtn").addEventListener("click",function(){liveStopHost();toast("Live sharing stopped.");chantSay("Tap the mic and chant.")});
+$("liveLeaveBtn").addEventListener("click",function(){liveLeaveViewer()});
 function chantUnsupportedMsg(){
   /* Dec 12, 2026: Sandeep tested iPhone Safari and it DOES listen, so
      never pre-claim a browser is unable to listen. Report the specific failure. */
@@ -2392,6 +2638,7 @@ function startRecognition(SR,fresh){
     if(!chantHeardAny)armChantWatchdog();
     $("micBtn").classList.add("listening");
     $("chantLine").classList.add("listening");
+    paintLiveRow(); /* mic is on: the Share live button appears */
     if(isMobile())setChrome(true,false);
     chantSay("🎙 Listening… chant from "+VERSES[idx].type+". Slow and clear works best.");
   }catch(e){
@@ -2544,7 +2791,7 @@ seek.addEventListener("input",function(){
 seek.addEventListener("change",function(){seeking=false;syncAudioSeek();scrollActive()});
 $("modeListenBtn").addEventListener("click",function(){setMode("listen")});
 $("modeChantBtn").addEventListener("click",function(){setMode("chant",true)});
-$("micBtn").addEventListener("click",function(){if(chantListening)stopChant(false);else startMic()});
+$("micBtn").addEventListener("click",function(){if(chantListening){liveStopHost();stopChant(false)}else startMic()});
 $("sendCodeBtn").addEventListener("click",function(){
   var em=($("personalEmail").value||"").trim();
   if(!em||em.indexOf("@")<1){toast("Enter your email first — the one-time code is sent there.");return}
@@ -2778,7 +3025,7 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
+window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
 KAND_CACHE[4]=VERSES;
 loadState();
 buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();measureChrome();
@@ -2798,7 +3045,9 @@ if(typeof fetch==="function"&&/^https?:$/.test(location.protocol)){
   }).catch(function(){});
 }
 try{if(!localStorage.getItem(STORE_KEY)&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches&&!night)toggleNight(true)}catch(e){}
-if(/[?&]mode=chant/.test(location.search))setTimeout(function(){setMode("chant")},60);
+var liveParam=(location.search.match(/[?&]live=([A-Za-z0-9]{6})/)||[])[1];
+if(liveParam)setTimeout(function(){liveStartViewer(liveParam.toUpperCase())},60);
+else if(/[?&]mode=chant/.test(location.search))setTimeout(function(){setMode("chant")},60);
 if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
   navigator.serviceWorker.register("./sw.js").catch(function(){});
 }
