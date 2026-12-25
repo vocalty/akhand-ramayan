@@ -2,7 +2,7 @@
    - Precaches app shell & Sundar Kand JSON for 100% offline launch
    - Stale-while-revalidate for Kand JSONs & Google Fonts
    - Cache-first with HTTP 206 Range-request support for offline audio */
-const SHELL_CACHE = "ramcharitmanas-shell-v3"; /* v3 (Dec 23): Live Share build — instant chant scroll, next-verse fast advance, live-row UI */
+const SHELL_CACHE = "ramcharitmanas-shell-v4"; /* v4 (Dec 24): simplify build — Chant Along default, live controls in top row, 2-word follow. RULE: bump this on EVERY index.html change, or returning visitors keep the old app (the shell is precached and the old cache is only deleted when a new version installs). */
 const DATA_CACHE = "ramcharitmanas-data-v1";
 const AUDIO_CACHE = "ramcharitmanas-audio-v1";
 

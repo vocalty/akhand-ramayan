@@ -392,7 +392,7 @@ Kebab-case, no spaces, dated versions `YYYY-MM-DD`. Kand data:
   searches the whole Kand and a strong match behind the page
   relocates it; ~8 s of heard-but-unmatched words shows a plain
   "can't match — check the Kand or tap to resync" message. Lab:
-  jsdom harness 47/47 (see `docs/CHANT-TEST.md` §11–§13).
+  jsdom harness 52/52 (see `docs/CHANT-TEST.md` §11–§14).
 - **Dec 24, 2026 — can't-hear warnings (silent-loop fix).** Playing
   audio from the phone's own speaker left the Heard line empty while
   the chant line kept saying "Listening…": the recogniser's
@@ -406,8 +406,8 @@ Kebab-case, no spaces, dated versions `YYYY-MM-DD`. Kand data:
   same message); both warnings survive restarts and clear only on a
   result, a tap-to-resync, or stop; a last-verse start says to tap
   the verse being chanted. The "Back to \<verse\>" pill is unchanged
-  on purpose. Lab: jsdom harness 47/47 (see `docs/CHANT-TEST.md`
-  §12–§13).
+  on purpose. Lab: jsdom harness 52/52 (see `docs/CHANT-TEST.md`
+  §12–§14).
 - **Dec 24, 2026 — simplify: Chant Along first, 2-word follow.**
   The app now opens in Chant Along (Listen is secondary, `?mode=listen`
   to land there), the mic ready on load with one tap to start — never
@@ -420,7 +420,22 @@ Kebab-case, no spaces, dated versions `YYYY-MM-DD`. Kand data:
   mid-verse entry lights words from the first strong match instead of
   lighting nothing — the screenshot heard line now locks 12 words on
   SK-104, and the sample's first lock comes at 6 words instead of 11.
-  Lab: jsdom harness 47/47 (see `docs/CHANT-TEST.md` §13).
+  Lab: jsdom harness 52/52 (see `docs/CHANT-TEST.md` §13–§14).
+- **Dec 24, 2026 — stale cache + dead live session trap.** Sandeep
+  was stuck on the Dec 23 build: his tab kept serving the old app
+  because `sw.js` still precached the shell as `shell-v3`, and he
+  was a viewer of the long-dead Dec 23 demo session (`?live=RAMAYN`)
+  with no Leave reachable — the missing-session path cleared only
+  the code, leaving him blocked from Chant Along. The shell cache
+  is now `shell-v4`, with a standing rule to bump it on every
+  `index.html` change; `liveStartViewer` now checks the session
+  before joining (a dead link never becomes a viewer); a session
+  that goes missing or ends while you watch auto-leaves; and
+  leaving lands back in Chant Along. His phone still needs the tab
+  closed and the plain link reopened — the in-app browser does not
+  run service workers, so the cache bump alone cannot refresh a
+  tab that is already open. Lab: jsdom harness 52/52 (see
+  `docs/CHANT-TEST.md` §14).
 - **Dec 16, 2026 — READMEs refreshed** to the Dec 12 state: all-Kand
   counts and features, stale Sundar-only wording removed, Uttar
   "PART 1 ONLY" note cleaned up (the file has been merged complete

@@ -2787,12 +2787,31 @@ function liveStartViewer(code){
   if(!/^[A-Z0-9]{6}$/.test(code)){toast("That live link looks wrong — check the code and try again.");return}
   var hosted=""; try{hosted=localStorage.getItem("ramayan-live-host")||""}catch(e){}
   if(hosted===code){toast("This is your live session — share the link and others can follow.");return}
-  liveViewerCode=code; liveViewer=true;
-  document.body.classList.add("live-viewer");
-  chantSay("🔴 Joining live session "+code+"…");
-  paintLiveRow();
-  liveViewerFetch();
-  liveViewerConnectWS();
+  /* Dec 24, 2026 — dead-session trap: never become a viewer of a
+     session that no longer exists. A stale ?live= link (e.g. the
+     Dec 23 demo RAMAYN) used to park the app as a viewer of nothing
+     and block Chant Along, with no Leave reachable. Check the
+     session first; only join it if it is live. If the check itself
+     fails or hangs, join as before and let the regular fetch sort
+     it out — a network failure must never strand the user. */
+  var checked=false, preflightTimer=0;
+  function joinChecked(d){
+    if(checked)return; checked=true;
+    if(preflightTimer){clearTimeout(preflightTimer);preflightTimer=0}
+    if(d&&d.error==="live not set up yet"){liveAutoLeave("Live sharing isn't set up yet — chanting on this phone still works. Tap the mic to chant.","Live sharing not set up yet");return}
+    if(d&&d.missing){liveAutoLeave("Live session not found — that link is stale. You're back in Chant Along — tap the mic to chant.","Session not found");return}
+    if(d&&d.ended){liveAutoLeave("Live session ended — the host stopped sharing. You're back in Chant Along — tap the mic to chant.","Session ended");return}
+    liveViewerCode=code; liveViewer=true;
+    document.body.classList.add("live-viewer");
+    chantSay("🔴 Joining live session "+code+"…");
+    paintLiveRow();
+    liveViewerFetch();
+    liveViewerConnectWS();
+  }
+  preflightTimer=setTimeout(function(){joinChecked(null)},5000);
+  try{
+    fetch(LIVE_API+code).then(function(r){return r.json().catch(function(){return null})}).then(joinChecked).catch(function(){joinChecked(null)});
+  }catch(e){joinChecked(null)}
 }
 function liveViewerFetch(){
   if(!liveViewer||!liveViewerCode)return;
@@ -2850,34 +2869,42 @@ function liveSetVerse(i){
   chantSay("🔴 Following live · "+label+" — host's phone is listening.");
   var ll=$("liveViewerTopLabel"); if(ll)ll.textContent="🔴 Following live";
 }
-function liveViewerEnded(){
+/* Dec 24, 2026 — dead-session trap: a viewer of a session that is
+   missing or ended must be released, not parked as a viewer of
+   nothing. These three used to clear only the code and leave
+   liveViewer true, which blocked switching to Chant Along (setMode
+   toasts "tap Leave first") while the only Leave button was
+   unreachable. Now the viewer state is fully cleared and the app
+   lands back in Chant Along, its default. A network failure is NOT
+   an auto-leave: the session may still exist, so the fetch catch
+   keeps polling and the socket keeps retrying. */
+function liveBackToChant(msg,label){
+  if(!chantMode)setMode("chant"); /* setMode says "Tap mic to chant" — the reason below overwrites it */
+  var ll=$("liveViewerTopLabel"); if(ll)ll.textContent=label;
+  chantSay(msg);
+}
+function liveAutoLeave(msg,label){
   liveViewerStopPoll();
   if(liveViewerWS){try{liveViewerWS.close()}catch(e){} liveViewerWS=null}
-  liveViewerCode="";
-  chantSay("Live session ended — the host stopped sharing.");
-  var ll=$("liveViewerTopLabel"); if(ll)ll.textContent="Session ended";
+  liveViewer=false; liveViewerCode="";
+  document.body.classList.remove("live-viewer");
+  paintLiveRow();
+  liveBackToChant(msg,label);
 }
-function liveViewerMissing(){
-  liveViewerStopPoll();
-  if(liveViewerWS){try{liveViewerWS.close()}catch(e){} liveViewerWS=null}
-  liveViewerCode="";
-  chantSay("Live session not found — check the link and try again.");
-  var ll=$("liveViewerTopLabel"); if(ll)ll.textContent="Session not found";
-}
-function liveViewerNotSetup(){
-  liveViewerStopPoll();
-  if(liveViewerWS){try{liveViewerWS.close()}catch(e){} liveViewerWS=null}
-  liveViewerCode="";
-  chantSay("Live sharing isn't set up yet on this site — the host's phone still works on its own.");
-  var ll=$("liveViewerTopLabel"); if(ll)ll.textContent="Live sharing not set up yet";
-}
+function liveViewerEnded(){liveAutoLeave("Live session ended — the host stopped sharing. You're back in Chant Along — tap the mic to chant.","Session ended")}
+function liveViewerMissing(){liveAutoLeave("Live session not found — that link is stale. You're back in Chant Along — tap the mic to chant.","Session not found")}
+function liveViewerNotSetup(){liveAutoLeave("Live sharing isn't set up yet — chanting on this phone still works. Tap the mic to chant.","Live sharing not set up yet")}
 function liveLeaveViewer(){
   liveViewerStopPoll();
   if(liveViewerWS){try{liveViewerWS.close()}catch(e){} liveViewerWS=null}
   liveViewer=false; liveViewerCode="";
   document.body.classList.remove("live-viewer");
-  chantSay("Tap the mic and chant.");
   paintLiveRow();
+  /* Dec 24, 2026: leaving a live session returns you to Chant
+     Along, the app's default — leaving must never strand you in
+     Listen wondering why "Listen is coming first". */
+  if(!chantMode)setMode("chant");
+  chantSay("Tap the mic and chant.");
 }
 $("liveShareBtn").addEventListener("click",function(){liveStartHost()});
 $("liveCopyBtn").addEventListener("click",function(){
@@ -3565,7 +3592,7 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
+window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveViewerMissing:liveViewerMissing,liveViewerEnded:liveViewerEnded,liveViewerNotSetup:liveViewerNotSetup,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
 KAND_CACHE[4]=VERSES;
 loadState();
 buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();measureChrome();
