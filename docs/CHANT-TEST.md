@@ -197,7 +197,11 @@ For the Jan 2 event: once the app has locked onto your voice twice in a
 row, it measures how fast you chant and the highlight flows at that
 speed — the words light up as you sing them, instead of waiting for
 the recogniser to report each word (which lags a beat and arrives in
-bursts). The recogniser keeps checking in the background and corrects
+bursts). The pace is measured from the words in each *final* result
+(each final is one settled utterance, so finals' words per second is
+your delivery rate — the first version divided a whole verse's word
+count by the gap between locks and read 3–5 wps for a ~1.4 wps chant).
+The recogniser keeps checking in the background and corrects
 the flow whenever it disagrees.
 1. On the phone, open any Kand, tap 🎙 Chant Along, tap the mic.
 2. Chant two verses at your normal event pace. Expected: after the
@@ -215,19 +219,66 @@ the flow whenever it disagrees.
    it and the flow restarts there after two fresh locks.
 6. Tap any verse to resync. Expected: the flow stops immediately and
    follows from the verse you tapped.
-7. Lab check (Dec 24, jsdom harness, **26/26** — the Dec 23 suite
-   plus 9 new pace-flow tests): no flow before 2 locks; words light
-   progressively on the clock with no new results; the verse advances
-   on the clock at the measured pace; the flow freezes after ~3 s of
-   recognition silence and unfreezes on the next result; a verifying
-   result re-anchors the clock and corrects drift; a wrong-verse
-   verification snaps back and stops the flow; the flow never gets
-   more than 1 verse ahead of the last verified verse; tap-to-resync
-   kills the flow; the flow survives a simulated recogniser restart
-   (the ~60 s onend restart gap is exactly when it matters most).
+7. Lab check (Dec 24, jsdom harness, **32/32** — the Dec 23 suite
+   plus 9 pace-flow tests and 6 live-audio tests, §11): no flow
+   before 2 locks; words light progressively on the clock with no
+   new results; the verse advances on the clock at the measured pace;
+   the flow freezes after ~3 s of recognition silence and unfreezes
+   on the next result; a verifying result re-anchors the clock and
+   corrects drift; a wrong-verse verification snaps back and stops
+   the flow; the flow never gets more than 1 verse ahead of the last
+   verified verse; tap-to-resync kills the flow; the flow survives a
+   simulated recogniser restart (the ~60 s onend restart gap is
+   exactly when it matters most).
    Run it yourself: `cd scripts && npm install jsdom && node
    chant-harness.js` (jsdom is a dev-only test dependency; the app
    itself has no dependencies).
+
+## 11. Live-audio fixes — the Dec 24 sample test (new, Dec 24, 2026)
+Sandeep played a 94-second Sundarkand recording (SK-098 → SK-105)
+and found: the page sat 1–2 verses behind the voice, the flow raced
+at 3–5 words/sec for a ~1.4 wps chant, and the recenter pill kept
+saying "Back to Doha 60". Lab diagnosis (local Whisper transcript of
+the recording, fed through the real matcher): the final-result buffer
+spanned two verses, so the old verse's tail kept out-scoring the new
+verse's first words; the pace divided a whole verse's word count by
+the gap between locks; and the page was sitting on Sundar's last
+verse (idx 342, "Doha 60") — the global scan's floor was the anchor
+(342), so it could not even see SK-098, and the forward-only rule
+would have thrown a behind-position match away anyway. Fixes:
+1. A lock now consumes the buffer down to the words after the matched
+   run, so a verse change is recognised as soon as its words arrive.
+2. The pace comes from final results' words per second (see §10).
+3. Re-chanting the previous verse is checked *before* the global
+   scan, so a repeat steps back exactly one verse and never jumps
+   forward on a fuzzy match elsewhere.
+4. On a fresh start nothing is locked yet, so the global scan searches
+   the whole Kand (the anchor only fences it once a verse is
+   confirmed) and a strong (4+) match behind the current position
+   relocates the page instead of being discarded.
+5. If the app has heard words for ~8 seconds with no lock, the chant
+   line says so plainly — "Heard you, but I can't match a verse —
+   check you're on the right Kand, or tap the verse you're on to
+   resync" — instead of sitting silently on the wrong verse.
+Device checklist (phone, Safari):
+1. Scroll to the last verse of a Kand, tap 🎙 Chant Along, tap the
+   mic, and chant an early verse of that Kand. Expected: the page
+   leaves the last verse within a few seconds and follows your chant.
+2. Chant at your normal event pace. Expected: the screen stays within
+   about one verse of your voice, and the highlight flows at your
+   pace instead of racing ahead.
+3. Chant a verse, then re-chant the verse before it. Expected: the
+   screen steps back exactly one verse — no jump forward.
+4. With the wrong Kand open, chant for ~10 seconds. Expected: the
+   plain "can't match" message appears (no silent wrong verse); tap
+   the verse you're on and it follows again.
+Lab check (Dec 24, jsdom harness, **32/32**): the 94-second sample
+keeps the page within 1 verse of the chant and catches up within 8 s
+of each verse change; the measured pace is ~1.4 wps (within 30% of
+the true rate); starting on Sundar idx 342 ("Doha 60") relocates to
+the chant within the first 3 finals; starting on Bal Kand's Doha 60
+also leaves it; the no-match hint shows after ~8 s and clears on a
+lock. Fixture: `scripts/chant-sample-dec24.json`.
 
 ## If it fails — send me this
 - Which device + browser (e.g. "iPhone Safari", "laptop Chrome").
