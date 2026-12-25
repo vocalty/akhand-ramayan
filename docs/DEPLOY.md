@@ -24,7 +24,11 @@ GitHub repo and deploys every push to `main` automatically
 2. **Run the pre-push checklist** — `STANDARDS.md` (g): JSON
    parses, verse counts match `kands/README.md`, 10 spot-checks
    on changed verses, app loads locally, chant matching works,
-   no never-deploy files in the deploy set.
+   no never-deploy files in the deploy set. **If `index.html`
+   changed, bump `SHELL_CACHE` in `sw.js`** (v3 → v4, …) — the
+   shell is precached under that name and the old cache is only
+   deleted when a new service-worker version installs, so a
+   returning visitor otherwise keeps the old app.
 3. **Commit** — one change per commit, clear message
    (`STANDARDS.md` (d)).
 4. **Push to GitHub `main` — only after Sandeep approves.**
@@ -49,7 +53,7 @@ GitHub repo and deploys every push to `main` automatically
 | `sundarkand.json` | All 343 Sundarkand verses | Rarely |
 | `kands/*.json` | All 7 Kand datasets (Bal 1,955 · Ayodhya 1,649 · Aranya 356 · Kishkindha 193 · Sundar 343 · Lanka 803 · Uttar 874 = 6,173 verses), verified complete | Rarely |
 | `manifest.webmanifest` | PWA name, icons, theme colour | Rarely |
-| `sw.js` | Service worker (offline + install) | Rarely |
+| `sw.js` | Service worker (offline + install) | Whenever `index.html` changes — bump `SHELL_CACHE` (rule in the checklist above) |
 | `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `favicon-32.png`, `icon.svg` | Diya icons | Almost never |
 | `STANDARDS.md`, `STRUCTURE.md`, `README.md`, `docs/`, `scripts/`, `archive/` | Rulebook, docs, scripts, backups | **Never deployed** (Pages serves the site files; these are project files only) |
 
@@ -64,10 +68,17 @@ GitHub repo and deploys every push to `main` automatically
 - **Pages deploy failed:** read the deploy log in the Pages
   dashboard; the error is usually a file problem (bad JSON, a
   missing file). Fix it locally, verify, commit, push again.
-- **Site shows the old version:** hard-refresh — iPhone Safari:
-  close the tab and reopen the link; Chrome: hold the refresh
-  button and choose "Hard Reload". The service worker caches the
-  old page briefly.
+- **Site shows the old version:** first check `SHELL_CACHE` in
+  `sw.js` was bumped with the `index.html` change — if it was
+  not, bump it and push again; the old precached shell is only
+  deleted when a new service-worker version installs. Then
+  hard-refresh — iPhone Safari: close the tab and reopen the
+  link; Chrome: hold the refresh button and choose "Hard
+  Reload". Note: the in-app browser (e.g. inside the Muse app)
+  does not run service workers at all, so a tab that is already
+  open there can only be refreshed by closing it completely and
+  reopening the plain link — reloading the same tab is not
+  enough.
 - **A file is missing after deploy:** check it is committed in
   the repo at the right path (root, or `kands/`). Only committed
   files deploy. Backups, docs, and scripts are deliberately not

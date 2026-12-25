@@ -219,9 +219,10 @@ the flow whenever it disagrees.
    it and the flow restarts there after two fresh locks.
 6. Tap any verse to resync. Expected: the flow stops immediately and
    follows from the verse you tapped.
-7. Lab check (Dec 24, jsdom harness, **47/47** — the Dec 23 suite
+7. Lab check (Dec 24, jsdom harness, **52/52** — the Dec 23 suite
    plus 9 pace-flow tests, 6 live-audio tests (§11), 8 can't-hear
-   tests (§12) and 7 simplify tests (§13)): no flow
+   tests (§12), 7 simplify tests (§13) and 5 viewer-trap tests
+   (§14)): no flow
    before 2 locks; words light progressively on the clock with no
    new results; the verse advances on the clock at the measured pace;
    the flow freezes after ~3 s of recognition silence and unfreezes
@@ -273,7 +274,7 @@ Device checklist (phone, Safari):
 4. With the wrong Kand open, chant for ~10 seconds. Expected: the
    plain "can't match" message appears (no silent wrong verse); tap
    the verse you're on and it follows again.
-Lab check (Dec 24, jsdom harness, **47/47**): the 94-second sample
+Lab check (Dec 24, jsdom harness, **52/52**): the 94-second sample
 keeps the page within 1 verse of the chant and catches up within 8 s
 of each verse change; the measured pace is ~1.4 wps (within 30% of
 the true rate); starting on Sundar idx 342 ("Doha 60") relocates to
@@ -341,7 +342,7 @@ Device checklist (phone, Safari):
    Expected: the "no words heard yet" message appears and stays up
    through recogniser restarts (it must not flicker back to
    "Listening…").
-Lab check (Dec 24, jsdom harness, **47/47**): three consecutive
+Lab check (Dec 24, jsdom harness, **52/52**): three consecutive
 `no-speech` errors show the can't-hear message; the message survives
 a recogniser restart; the last-verse start shows the tap-to-start
 hint; a real result after the warning clears it and matching
@@ -398,8 +399,8 @@ What changed:
    jumps stay blocked, Ram/Shri/Jai/Prabhu-only input still never
    matches, repeat step-back / relocation / pace-from-finals /
    can't-hear layers all still pass.
-Lab check (Dec 24, jsdom harness, **47/47** — 40 before plus 7 new
-D-tests): app opens in Chant Along with the mic ready but not
+Lab check (Dec 24, jsdom harness, **52/52** — 47 before plus 5 new
+V-tests (§14)): app opens in Chant Along with the mic ready but not
 auto-started; Share/Copy are in the top row and absent from the
 chant bar; the screenshot heard line now lights 12 words
 tentatively on the interim and locks 12 solid on the final, buffer
@@ -429,6 +430,63 @@ Phone checklist (iPhone, Safari):
 5. Play audio from this phone's own speaker. Expected: the
    can't-hear warning still appears within ~2 s and does not cover
    the Heard line or the verse (§12).
+
+## §14 Stale cache + dead live session trap (Dec 24, night)
+
+Sandeep was stuck on the Dec 23 build at 10:20 PM even though the
+simplify build was live: his tab showed Listen first and Chant
+Along second, and a toast said "You're following a live session —
+tap Leave first to chant along." Two separate causes:
+- *Stale service-worker cache.* `sw.js` still said
+  `SHELL_CACHE = "ramcharitmanas-shell-v3"` from Dec 23, although
+  `index.html` had changed four times since. The shell is precached
+  under that name and the old cache is only deleted when a new
+  service-worker version installs — so a returning tab kept serving
+  the Dec 23 app. Fix: the cache is now `shell-v4`, and the rule is
+  recorded in `docs/DEPLOY.md`: **bump `SHELL_CACHE` on every
+  `index.html` change.** (The navigate handler is network-first
+  with a cache fallback, so a fresh navigation normally gets the
+  new file — the stale shell bites when the tab is restored from a
+  suspended state or the network fetch fails. And the in-app
+  browser Sandeep uses does not run service workers at all, so for
+  him the decisive step is closing the tab, not the cache bump.)
+- *Viewer trap (catch-22).* He had opened the Dec 23 demo link
+  `?live=RAMAYN`, whose session was long gone. `liveViewerMissing`
+  cleared only the session code and left `liveViewer` true, so
+  switching to Chant Along was blocked by the toast — and in the
+  old build the only Leave button lived in the chant bar, which
+  could not be reached because chant mode was blocked. Fix:
+  `liveStartViewer` now checks the session *before* joining —
+  a missing/ended session never becomes a viewer at all (a failed
+  or hanging check still joins, so a network failure never strands
+  anyone); a session that goes missing or ends while you watch
+  auto-leaves instead of parking you as a viewer of nothing; and
+  leaving (or auto-leaving) lands you back in Chant Along, the
+  app's default. Leave is in the top row and shows in Listen mode
+  too, whenever you are a viewer. Host-side Live Share behaviour
+  is unchanged, and a live `?live=` session still joins as a
+  viewer and follows the host.
+Lab check (Dec 24, jsdom harness, **52/52** — 47 before plus 5 new
+V-tests): a missing session auto-leaves and does not block chant;
+an ended session auto-leaves and does not block chant; a fresh
+load with a stale `?live=RAMAYN` ends in Chant Along, never a
+viewer; Leave is visible in Listen mode while viewing, and leaving
+returns to Chant Along; a live `?live=` session still joins as a
+viewer and follows the host's verse. (The SW cache bump itself
+cannot be tested in jsdom — verify the version string by grep:
+`sw.js` must say `shell-v4`.)
+Phone checklist (iPhone, in-app browser — the important one):
+1. **Close the tab completely** — not just reload it — and open
+   the plain link `https://akhand-ramayan.pages.dev/` (no
+   `?live=`). Expected: the app opens in Chant Along (Chant
+   Along tab active), with "Share live" in the top row. If it
+   still shows Listen first, the tab is still serving the old
+   cached page — close it again and reopen.
+2. Open the old demo link `?live=RAMAYN` in a fresh tab.
+   Expected: it says the link is stale and lands in Chant Along
+   — no "following a live session" toast, no trap.
+3. While viewing a live session, tap Leave in the top row.
+   Expected: you land back in Chant Along, ready to tap the mic.
 
 ## If it fails — send me this
 - Which device + browser (e.g. "iPhone Safari", "laptop Chrome").
