@@ -392,7 +392,7 @@ Kebab-case, no spaces, dated versions `YYYY-MM-DD`. Kand data:
   searches the whole Kand and a strong match behind the page
   relocates it; ~8 s of heard-but-unmatched words shows a plain
   "can't match — check the Kand or tap to resync" message. Lab:
-  jsdom harness 40/40 (see `docs/CHANT-TEST.md` §11–§12).
+  jsdom harness 47/47 (see `docs/CHANT-TEST.md` §11–§13).
 - **Dec 24, 2026 — can't-hear warnings (silent-loop fix).** Playing
   audio from the phone's own speaker left the Heard line empty while
   the chant line kept saying "Listening…": the recogniser's
@@ -406,8 +406,21 @@ Kebab-case, no spaces, dated versions `YYYY-MM-DD`. Kand data:
   same message); both warnings survive restarts and clear only on a
   result, a tap-to-resync, or stop; a last-verse start says to tap
   the verse being chanted. The "Back to \<verse\>" pill is unchanged
-  on purpose. Lab: jsdom harness 40/40 (see `docs/CHANT-TEST.md`
-  §12).
+  on purpose. Lab: jsdom harness 47/47 (see `docs/CHANT-TEST.md`
+  §12–§13).
+- **Dec 24, 2026 — simplify: Chant Along first, 2-word follow.**
+  The app now opens in Chant Along (Listen is secondary, `?mode=listen`
+  to land there), the mic ready on load with one tap to start — never
+  auto-started. Share live + Copy moved from the bottom chant bar to
+  the top row, so the bar holds only mic, Heard line and verse, and
+  the Listen seek row is hidden in Chant Along. The 2-word follow was
+  made robust for garbled recogniser output: words straddling a verse
+  boundary now bridge tentatively to the next verse, the heard buffer
+  is no longer wiped when a run's last word matched fuzzily, and a
+  mid-verse entry lights words from the first strong match instead of
+  lighting nothing — the screenshot heard line now locks 12 words on
+  SK-104, and the sample's first lock comes at 6 words instead of 11.
+  Lab: jsdom harness 47/47 (see `docs/CHANT-TEST.md` §13).
 - **Dec 16, 2026 — READMEs refreshed** to the Dec 12 state: all-Kand
   counts and features, stale Sundar-only wording removed, Uttar
   "PART 1 ONLY" note cleaned up (the file has been merged complete

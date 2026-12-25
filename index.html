@@ -109,31 +109,38 @@ body.chanting .chant-detail{display:block}
 .chant-line.listening .dot{background:#dc2626;animation:blink 1.2s ease-in-out infinite}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
 #chantLineText{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* Live Share row (Dec 23): host shares a live link while chanting;
-   viewers follow it. Shown in Chant Along once the mic is on, and
-   always in viewer mode. */
-.live-row{display:flex;align-items:center;gap:8px;padding:0 0 6px;font-size:13px;font-weight:700;color:var(--maroon2);flex-wrap:wrap}
-.live-row[hidden]{display:none}
-.live-btn{padding:8px 14px;border-radius:999px;border:1.5px solid var(--saffron);background:var(--saffron);color:#fff;font-weight:800;font-size:13.5px;min-height:38px;white-space:nowrap}
-.live-btn.ghost{background:var(--card);color:var(--maroon2)}
-body.night .live-btn.ghost{color:#fdba74}
-.live-link-wrap{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
-.live-link-wrap[hidden]{display:none}
-#liveLink{flex:1;min-width:0;font:inherit;font-size:13px;padding:9px 12px;border:1.5px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink)}
-.live-viewer-wrap{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
-.live-viewer-wrap[hidden]{display:none}
-.live-dot-red{flex:none;width:9px;height:9px;border-radius:50%;background:#dc2626;animation:blink 1.2s ease-in-out infinite}
-.live-status{color:var(--muted);font-weight:700}
-#liveViewerLabel{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Live Share controls (Dec 23, moved to the TOP row Dec 24): the host
+   shares a live link while chanting; viewers follow it. They used to
+   live in the bottom chant bar, where Share / Copy / status / Stop
+   overlapped each other at phone width (Dec 24 screenshot). The top
+   row (control-bar) scrolls horizontally and its children never
+   shrink, so the controls can never overlap. Shown in Chant Along
+   once the mic is on, and always in viewer mode. The link itself is
+   never shown as an input — Copy copies it straight from the code. */
+.live-top{display:inline-flex;align-items:center;gap:6px}
+.live-top[hidden]{display:none}
+.live-top-host,.live-top-viewer{display:inline-flex;align-items:center;gap:6px}
+.live-top-host[hidden],.live-top-viewer[hidden]{display:none}
+.live-top-btn{padding:7px 12px;border-radius:999px;border:1.5px solid var(--saffron);background:var(--saffron);color:#fff;font-weight:800;font-size:13px;min-height:38px;white-space:nowrap}
+.live-top-btn.ghost{background:var(--card);color:var(--maroon2)}
+body.night .live-top-btn.ghost{color:#fdba74}
+.live-top-status{color:var(--muted);font-weight:700;font-size:13px;white-space:nowrap}
 body.live-viewer .chant-line{display:flex}
 body.live-viewer .chant-detail{display:none}
 body.live-viewer #micBtn{display:none}
 .exit-chant{display:none;flex:none;align-items:center;padding:9px 15px;border-radius:999px;border:1.5px solid var(--saffron);color:var(--saffron);font-weight:800;font-size:14px;min-height:40px;background:var(--card)}
 body.chanting .exit-chant{display:inline-flex}
 body.chanting #prevBtn,body.chanting #nextBtn,body.chanting #speedBtn,body.chanting #fontBtn{display:none}
-#chantVerse{display:none;align-items:center;padding:9px 14px;border-radius:999px;background:var(--saffron-soft);color:var(--maroon2);font-weight:800;font-size:13.5px;min-height:40px;white-space:nowrap}
+#chantVerse{display:none;align-items:center;padding:9px 14px;border-radius:999px;background:var(--saffron-soft);color:var(--maroon2);font-weight:800;font-size:13.5px;min-height:40px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 body.night #chantVerse{color:#fdba74}
 body.chanting #chantVerse{display:inline-flex}
+/* Chant Along is the core now (Dec 24 simplify): the Listen seek row
+   is Listen-mode chrome — it must not compete with the chant in the
+   bar — and the verse chip must truncate instead of overflowing into
+   the mic button at phone width (Dec 24 screenshot: the mic sat on
+   top of "Sundar Kand • Chaupa…"). */
+body.chanting .time-row{display:none}
+body.chanting .controls>.ctl-side{min-width:0}
 #micBtn{display:none}
 body.chanting #playBtn{display:none}
 body.chanting #micBtn{display:grid}
@@ -680,6 +687,18 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
           <option value="none">Only Awadhi</option>
         </select>
         <button type="button" class="offlinebtn" id="offlineBtn" aria-label="Download this Kand's audio for offline listening">⬇ Offline</button>
+        <span class="live-top" id="liveTop" hidden>
+          <button type="button" class="live-top-btn" id="liveShareBtn">📡 Share live</button>
+          <span class="live-top-host" id="liveTopHost" hidden>
+            <span class="live-top-status" id="liveTopStatus">🔴 Live</span>
+            <button type="button" class="live-top-btn" id="liveCopyBtn">Copy</button>
+            <button type="button" class="live-top-btn ghost" id="liveStopBtn">Stop</button>
+          </span>
+          <span class="live-top-viewer" id="liveTopViewer" hidden>
+            <span class="live-top-status" id="liveViewerTopLabel">🔴 Following live</span>
+            <button type="button" class="live-top-btn ghost" id="liveLeaveBtn">Leave</button>
+          </span>
+        </span>
       </div>
       </div>
       <div class="verses" id="verses"></div>
@@ -754,20 +773,6 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
     </div>
     <div class="chant-detail" id="chantDetail" hidden>
       <div class="heard-row"><span class="heard-label">Heard:</span><span id="chantHeard"></span></div>
-    </div>
-    <div class="live-row" id="liveRow" hidden>
-      <button type="button" class="live-btn" id="liveShareBtn">📡 Share live</button>
-      <span class="live-link-wrap" id="liveLinkWrap" hidden>
-        <input id="liveLink" readonly aria-label="Live share link">
-        <button type="button" class="live-btn" id="liveCopyBtn">Copy</button>
-        <button type="button" class="live-btn ghost" id="liveStopBtn">Stop</button>
-      </span>
-      <span class="live-viewer-wrap" id="liveViewerWrap" hidden>
-        <span class="live-dot-red" aria-hidden="true"></span>
-        <span id="liveViewerLabel">Following live…</span>
-        <button type="button" class="live-btn ghost" id="liveLeaveBtn">Leave</button>
-      </span>
-      <span class="live-status" id="liveStatus"></span>
     </div>
     <div class="kand-progress">
       <span id="progLabel">Bal Kand • Doha 1</span>
@@ -1807,9 +1812,39 @@ function wordSimRaw(heard,verseWord){
 function wordProgress(heard,verseWords,start){
   var p=start||0;
   heard=dedupeConsecutive(heard);
-  heard.forEach(function(h){
+  /* Mid-verse entry (Dec 24, 2-word follow): the mic joins the chant
+     mid-verse, or the recogniser's first words are garbled, so the
+     first relevant heard word sits far past the verse start and the
+     3-word window below can never reach it — the verse matched but
+     nothing ever lit and it never counted as locked. Once per call,
+     if a FRESH heard word (one of the last 8 — stale words from an
+     earlier verse must not pull the lighting) finds nothing in the
+     window, seek ahead for a STRONG match (>=0.82: exact, phon-equal
+     or prefix — never the loose fuzzy band) and jump just past it.
+     The seek is spent only when it actually finds one: a garbled
+     fragment with no strong match anywhere must not consume it, or
+     the next word, which does belong here, can never jump.
+     The words before the jump were chanted before the mic caught on;
+     the lighting shows where the app places you, not a claim it
+     heard every word. After the jump the normal 3-word window
+     carries the rest. */
+  var sought=false;
+  /* Fresh = the last 8 CONTENT words. The gate must count content
+     words, not raw words: in a short buffer (a fresh start, or the
+     recogniser's first garbled result) the first raw words ARE the
+     chant — counting raw words put "देख" outside the window on
+     Sandeep's Dec 24 line and the seek never fired. */
+  var freshContentFrom=Math.max(0,contentWords(heard).length-8),ci=-1;
+  heard.forEach(function(h,hi){
+    if(!isStopWord(h))ci++;
+    var found=false;
     for(var j=p;j<Math.min(p+3,verseWords.length);j++){
-      if(wordSim(h,verseWords[j])>0){p=j+1;break}
+      if(wordSim(h,verseWords[j])>0){p=j+1;found=true;break}
+    }
+    if(!found&&!sought&&ci>=freshContentFrom&&!isStopWord(h)){
+      for(var k=p+3;k<verseWords.length;k++){
+        if(wordSim(h,verseWords[k])>=0.82){p=k+1;sought=true;break}
+      }
     }
   });
   return p;
@@ -2065,7 +2100,14 @@ function chantConsumeTail(heard,matchedWords){
   if(!matchedWords||!matchedWords.length||!heard||!heard.length)return "";
   var last=matchedWords[matchedWords.length-1],cut=-1;
   for(var i=0;i<heard.length;i++){
-    if(!isStopWord(heard[i])&&phonNorm(heard[i])===last)cut=i;
+    /* Dec 24 (2-word follow): the run's words are VERSE words, and a
+       garbled match is fuzzy — the heard word sounds like the verse
+       word but is not spelled the same ("सुख" heard, "सुत" in the
+       verse). An exact phon-form equality here found nothing, so the
+       buffer was wiped on most finals (15 of 27 on the Dec 24 sample)
+       and every result had to re-find the verse from scratch. Match
+       fuzzily, like the matcher does. */
+    if(!isStopWord(heard[i])&&wordSim(heard[i],last)>0)cut=i;
   }
   if(cut<0)return "";
   return heard.slice(cut+1).join(" ");
@@ -2134,6 +2176,36 @@ function matchHeard(text,isFinal){
     if(d.run>bestSeq){bestSeq=d.run;best=i;bestSeqWords=d.words}
     else if(d.run===bestSeq&&best>=0&&seqVerseCount(d.words)<seqVerseCount(bestSeqWords)){
       best=i;bestSeqWords=d.words;
+    }
+  }
+  /* Cross-verse bridge (Dec 24, 2-word follow): the chanter's words
+     straddle a verse boundary — the recogniser delivers the tail of
+     one verse and the head of the next, and neither verse alone has
+     2 matching words, so nothing moves. If the freshest heard words
+     bridge an adjacent pair inside the forward window (last words of
+     one verse, first words of the next), tentatively follow to the
+     next verse. Same-verse 2-runs always win — this only runs when
+     bestSeq<2. Tentative only: the hit rule below needs 3+ on a
+     final, so a bridge alone never locks or advances the position;
+     it needs the next result to confirm it. The repeat step-back,
+     the global scan and the stay-on-locked guards below still run
+     after this and can override it. */
+  if(bestSeq<2){
+    var hBridge=contentWords(heard),freshBridge=Math.max(0,hBridge.length-10);
+    for(var bi=0;bi<8&&from+bi+1<VERSES.length;bi++){
+      var tailW=contentWords(normWords(VERSES[from+bi].awadhi)).slice(-6);
+      var headW=contentWords(normWords(VERSES[from+bi+1].awadhi)).slice(0,8);
+      var tIdx=-1,hdIdx=-1;
+      for(var ti=freshBridge;ti<hBridge.length;ti++){
+        if(tailW.some(function(tw){return wordSim(hBridge[ti],tw)>0})){tIdx=ti;break}
+      }
+      if(tIdx<0)continue;
+      for(var hj=tIdx+1;hj<hBridge.length;hj++){
+        if(headW.some(function(hw){return wordSim(hBridge[hj],hw)>0})){hdIdx=hj;break}
+      }
+      if(hdIdx<0)continue;
+      best=from+bi+1;bestSeq=2;bestSeqWords=[phonNorm(hBridge[tIdx]),phonNorm(hBridge[hdIdx])];
+      break;
     }
   }
   /* Stay-on-locked-verse guard (Dec 12, repeat fix): if the current
@@ -2653,10 +2725,10 @@ function liveHostPost(first){
       if(!d||!liveHostCode)return;
       if(d.error){if(d.error==="live not set up yet")liveNotSetup();return}
       if(typeof d.viewers==="number"){
-        var st=$("liveStatus");
+        var st=$("liveTopStatus");
         if(st)st.textContent="🔴 Live · "+(d.viewers===0?"waiting for viewers":d.viewers+(d.viewers===1?" watching":" watching"));
       }
-      if(first){var li=$("liveLink");if(li)li.value=liveShareUrl();paintLiveRow()}
+      if(first){paintLiveRow()}
     }).catch(function(){});
   }catch(e){}
 }
@@ -2667,7 +2739,7 @@ function liveStartHost(){
   var saved=""; try{saved=localStorage.getItem("ramayan-live-host")||""}catch(e){}
   liveHostCode=(/^[A-Z0-9]{6}$/.test(saved))?saved:liveCode();
   try{localStorage.setItem("ramayan-live-host",liveHostCode)}catch(e){}
-  var st0=$("liveStatus"); if(st0)st0.textContent="🔴 Starting live…";
+  var st0=$("liveTopStatus"); if(st0)st0.textContent="🔴 Starting live…";
   paintLiveRow();
   liveHostPost(true);
   if(liveHostTimer)clearInterval(liveHostTimer);
@@ -2683,7 +2755,7 @@ function liveStopHost(){
     liveHostCode="";
   }
   try{localStorage.removeItem("ramayan-live-host")}catch(e){}
-  var st=$("liveStatus"); if(st)st.textContent="";
+  var st=$("liveTopStatus"); if(st)st.textContent="🔴 Live";
   paintLiveRow();
 }
 function liveNotSetup(){
@@ -2696,14 +2768,19 @@ function liveNotSetup(){
   chantSay("Live sharing isn't set up yet — chanting still works on this phone.");
 }
 function paintLiveRow(){
-  var row=$("liveRow"); if(!row)return;
+  /* Dec 24 simplify: the live controls live in the TOP row
+     (control-bar, #liveTop), not the chant bar — the bottom row used
+     to overlap Share / Copy / status / Stop at phone width. Same
+     show condition as before: viewer mode, or Chant Along with the
+     mic on. The link itself is never displayed — Copy copies it
+     straight from the code. */
+  var top=$("liveTop"); if(!top)return;
   var show=liveViewer||(chantMode&&chantListening);
-  row.hidden=!show;
+  top.hidden=!show;
   if(!show)return;
-  var sb=$("liveShareBtn"); if(sb)sb.style.display=liveViewer?"none":"";
-  var vw=$("liveViewerWrap"); if(vw)vw.hidden=!liveViewer;
-  var lw=$("liveLinkWrap"); if(lw)lw.hidden=!(liveHostCode&&!liveViewer);
-  if(liveHostCode&&!liveViewer){var li=$("liveLink");if(li)li.value=liveShareUrl()}
+  var sb=$("liveShareBtn"); if(sb)sb.style.display=(liveViewer||liveHostCode)?"none":"";
+  var hw=$("liveTopHost"); if(hw)hw.hidden=!(liveHostCode&&!liveViewer);
+  var vw=$("liveTopViewer"); if(vw)vw.hidden=!liveViewer;
 }
 function liveStartViewer(code){
   code=(code||"").toUpperCase();
@@ -2771,28 +2848,28 @@ function liveSetVerse(i){
   if(i!==idx){idx=i;elapsed=0;updateActive(true)}
   var label=KANDS[currentKand]+" · "+(VERSES[idx]?VERSES[idx].type:"");
   chantSay("🔴 Following live · "+label+" — host's phone is listening.");
-  var ll=$("liveViewerLabel"); if(ll)ll.textContent="Following live · "+label;
+  var ll=$("liveViewerTopLabel"); if(ll)ll.textContent="🔴 Following live";
 }
 function liveViewerEnded(){
   liveViewerStopPoll();
   if(liveViewerWS){try{liveViewerWS.close()}catch(e){} liveViewerWS=null}
   liveViewerCode="";
   chantSay("Live session ended — the host stopped sharing.");
-  var ll=$("liveViewerLabel"); if(ll)ll.textContent="Session ended";
+  var ll=$("liveViewerTopLabel"); if(ll)ll.textContent="Session ended";
 }
 function liveViewerMissing(){
   liveViewerStopPoll();
   if(liveViewerWS){try{liveViewerWS.close()}catch(e){} liveViewerWS=null}
   liveViewerCode="";
   chantSay("Live session not found — check the link and try again.");
-  var ll=$("liveViewerLabel"); if(ll)ll.textContent="Session not found";
+  var ll=$("liveViewerTopLabel"); if(ll)ll.textContent="Session not found";
 }
 function liveViewerNotSetup(){
   liveViewerStopPoll();
   if(liveViewerWS){try{liveViewerWS.close()}catch(e){} liveViewerWS=null}
   liveViewerCode="";
   chantSay("Live sharing isn't set up yet on this site — the host's phone still works on its own.");
-  var ll=$("liveViewerLabel"); if(ll)ll.textContent="Live sharing not set up yet";
+  var ll=$("liveViewerTopLabel"); if(ll)ll.textContent="Live sharing not set up yet";
 }
 function liveLeaveViewer(){
   liveViewerStopPoll();
@@ -2804,10 +2881,10 @@ function liveLeaveViewer(){
 }
 $("liveShareBtn").addEventListener("click",function(){liveStartHost()});
 $("liveCopyBtn").addEventListener("click",function(){
-  var li=$("liveLink");
-  var url=li?li.value:liveShareUrl();
-  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(function(){toast("✓ Live link copied — share it anywhere.")}).catch(function(){if(li){li.select();toast("Link selected — copy it now.")}})}
-  else if(li){li.select();try{document.execCommand("copy");toast("✓ Live link copied — share it anywhere.")}catch(e){toast(url)}}
+  /* Dec 24 simplify: no link input any more — copy straight from the code. */
+  var url=liveShareUrl();
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(function(){toast("✓ Live link copied — share it anywhere.")}).catch(function(){toast(url)})}
+  else toast(url);
 });
 $("liveStopBtn").addEventListener("click",function(){liveStopHost();toast("Live sharing stopped.");chantSay("Tap the mic and chant.")});
 $("liveLeaveBtn").addEventListener("click",function(){liveLeaveViewer()});
@@ -3510,7 +3587,15 @@ if(typeof fetch==="function"&&/^https?:$/.test(location.protocol)){
 try{if(!localStorage.getItem(STORE_KEY)&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches&&!night)toggleNight(true)}catch(e){}
 var liveParam=(location.search.match(/[?&]live=([A-Za-z0-9]{6})/)||[])[1];
 if(liveParam)setTimeout(function(){liveStartViewer(liveParam.toUpperCase())},60);
-else if(/[?&]mode=chant/.test(location.search))setTimeout(function(){setMode("chant")},60);
+else if(/[?&]mode=listen/.test(location.search)){/* explicit Listen landing — stay in Listen */}
+/* Dec 24 simplify: Chant Along is the default view — the app opens in
+   Chant Along and Listen is secondary. No auto-mic: iOS needs a tap
+   to start listening, so the mic is ready and one tap starts it.
+   Idempotent: if the user (or a test) already entered Chant Along —
+   or started listening — in the first 60 ms, do NOT re-run setMode,
+   which would reset the chant line to "Tap mic to chant" and wipe a
+   live "Listening…" line or a can't-hear warning. */
+else setTimeout(function(){if(!chantMode)setMode("chant")},60);
 if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
   navigator.serviceWorker.register("./sw.js").catch(function(){});
 }
