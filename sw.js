@@ -1,14 +1,19 @@
 /* Service Worker for Shri Ramcharitmanas PWA
-   - Precaches app shell & Sundar Kand JSON for 100% offline launch
+   - Precaches icons, manifest & Sundar Kand JSON for offline launch
+   - The app shell (index.html) is NEVER precached and NEVER served
+     from cache while the network works: every navigation fetches it
+     fresh with cache:"no-store" (Sandeep's rule, Dec 24, 2026 —
+     a refresh must always pick up the new version from the backend).
+     The cached copy exists ONLY as an offline fallback: it is written
+     after a successful network fetch and read only when the network
+     fails or answers non-OK.
    - Stale-while-revalidate for Kand JSONs & Google Fonts
    - Cache-first with HTTP 206 Range-request support for offline audio */
-const SHELL_CACHE = "ramcharitmanas-shell-v4"; /* v4 (Dec 24): simplify build — Chant Along default, live controls in top row, 2-word follow. RULE: bump this on EVERY index.html change, or returning visitors keep the old app (the shell is precached and the old cache is only deleted when a new version installs). */
+const SHELL_CACHE = "ramcharitmanas-shell-v5"; /* v5 (Dec 24): the shell is never cached — index.html is no longer precached, and the navigate handler fetches it fresh with cache:"no-store". The v4 rule ("bump this on EVERY index.html change") is SUPERSEDED: the version only needs bumping when the precached asset set below changes. A changed sw.js still installs a new worker (the browser re-checks sw.js on every navigation, and _headers serves it no-cache), and activate() deletes the old cache. */
 const DATA_CACHE = "ramcharitmanas-data-v1";
 const AUDIO_CACHE = "ramcharitmanas-audio-v1";
 
 const SHELL_ASSETS = [
-  "./",
-  "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-192.png",
@@ -97,17 +102,29 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  /* Navigation / app shell (Dec 24, 2026 — Sandeep's rule: a refresh
+     must always pick up the new version from the backend, never a
+     cached copy). Network-first, and the network fetch bypasses the
+     HTTP cache entirely (cache:"no-store") so no stale copy can be
+     served even if an old response was stored under permissive
+     headers, or the file is served from a host that ignores _headers
+     (e.g. the legacy Workers fallback). The fresh response is still
+     written into the shell cache, so the cached copy stays current —
+     but it is read ONLY when the network fails or answers non-OK, i.e.
+     genuine offline. */
   if (req.mode === "navigate" || (url.origin === self.location.origin && (url.pathname === "/" || url.pathname.endsWith("index.html")))) {
     event.respondWith(
-      fetch(req).then((res) => {
+      fetch(new Request(req, { cache: "no-store" })).then(async (res) => {
         if (res && res.ok) {
           const copy = res.clone();
-          caches.open(SHELL_CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          await caches.open(SHELL_CACHE).then((c) => c.put(req, copy)).catch(() => {});
+          return res;
         }
-        return res;
+        const c = await caches.open(SHELL_CACHE);
+        return (await c.match(req)) || (await c.match("./index.html")) || (await c.match("./")) || res;
       }).catch(async () => {
         const c = await caches.open(SHELL_CACHE);
-        return (await c.match(req)) || (await c.match("./index.html")) || (await c.match("./"));
+        return (await c.match(req)) || (await c.match("./index.html")) || (await c.match("./")) || new Response("", { status: 504 });
       })
     );
     return;

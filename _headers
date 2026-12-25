@@ -1,0 +1,32 @@
+# Ramayan PWA — cache rules (Cloudflare Pages _headers).
+# Plain text, no extension, at the publish-directory root (the repo
+# root here — Pages output directory = repo root). Cloudflare reads
+# it on deploy and applies the headers to the matching responses.
+# It is not served as an asset, and it does not apply to Pages
+# Functions responses (/api/* — Live Share is never cached anyway).
+#
+# Sandeep's rule (Dec 24, 2026): every refresh of the same link must
+# pick up the new version from the backend — never a cached copy.
+# Cache-Control: no-cache means the browser MAY store the response
+# but MUST revalidate it with the server before every reuse, so a
+# refresh after a deploy always gets the new file (200 if it
+# changed, 304 if it did not). no-store was deliberately NOT used:
+# it would forbid storing entirely, which buys nothing over no-cache
+# for freshness (revalidation already guarantees the new version)
+# and would force a full re-download even when nothing changed.
+# The service worker adds a second layer: its navigation fetch uses
+# cache:"no-store", so the shell is fresh even if these headers are
+# ever lost (e.g. the legacy Workers fallback). See sw.js.
+#
+# Kand JSONs and audio are NOT listed here on purpose: they stay
+# cached — the service worker keeps them for offline listening,
+# they are data (not the app), and they change rarely.
+
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/sw.js
+  Cache-Control: no-cache
