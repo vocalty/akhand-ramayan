@@ -7,7 +7,13 @@
    the no-speech escalation, the restart-proof warnings, the last-verse
    hint, and the 1–2 s mic-level fast path with injected levels —
    jsdom has no AudioContext, so the level tests inject RMS values
-   through __chantTest.chantMicLevelTest instead of hardware).
+   through __chantTest.chantMicLevelTest instead of hardware),
+   + 7 simplify tests D1–D7 (Dec 24 evening: Chant Along default,
+   top-row live controls, 2-word follow), + 5 viewer-trap tests
+   V1–V5 (Dec 24 night: a dead live session must never block Chant
+   Along — missing/ended auto-leave, stale ?live= on load lands in
+   Chant Along, Leave visible in Listen mode, a live session still
+   joins as a viewer).
    Run: cd scripts && npm install jsdom && node chant-harness.js
    Loads index.html in jsdom, drives window.__chantTest directly — no
    microphone, no browser. Fake clock: the harness sets the flow time
@@ -49,9 +55,15 @@ function normalizeKand(file) {
 }
 const BAL = normalizeKand(path.join(DIR, "kands/bal-kand.json"));
 
-function newPage() {
+/* opts: {url} to load a different URL (e.g. a stale ?live= link),
+   {liveApi} a function (code) => the JSON the /api/live/* GET
+   should answer with (missing / ended / live state). Without
+   liveApi, /api/live/* falls through to the disk read and rejects,
+   as before — Live Share is never hit for real. */
+function newPage(opts) {
+  opts = opts || {};
   const dom = new JSDOM(HTML, {
-    url: "https://akhand-ramayan.pages.dev/",
+    url: opts.url || "https://akhand-ramayan.pages.dev/",
     runScripts: "dangerously",
     pretendToBeVisual: true,
     beforeParse(window) {
@@ -71,6 +83,10 @@ function newPage() {
       window.fetch = (url) => {
         const u = String(url).split("?")[0];
         const p = u.replace(/^https?:\/\/[^/]+/, "");
+        if (opts.liveApi && /^\/api\/live\/[A-Za-z0-9]{6}/.test(p)) {
+          const code = p.split("/")[3].toUpperCase();
+          return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(opts.liveApi(code)) });
+        }
         const file = path.join(DIR, decodeURIComponent(p));
         return new Promise((resolve, reject) => {
           fs.readFile(file, "utf8", (err, data) => {
@@ -830,6 +846,87 @@ async function main() {
     p2.CT.paintLiveRow();
     assert(!p2.document.getElementById("liveTopViewer").hidden, "viewer wrap (Leave) must show");
     assert(p2.document.querySelector(".control-bar #liveLeaveBtn"), "Leave must be in the top row while viewing");
+  });
+
+  console.log("== Viewer trap (Dec 24): a dead live session must never block Chant Along ==");
+
+  await test("V1 missing live session auto-leaves and does not block chant", () => {
+    const { CT, document } = newPage();
+    /* Sandeep's 10:20 PM screenshot: viewer of the dead Dec 23 demo
+       session, toast blocking chant, no Leave reachable. */
+    CT.liveViewer = true;
+    CT.chantMode = false;
+    document.body.classList.add("live-viewer");
+    CT.liveViewerMissing();
+    assert(!CT.liveViewer, "liveViewer must clear on missing");
+    assert(!document.body.classList.contains("live-viewer"), "live-viewer class must go");
+    assert(CT.chantMode, "must land back in Chant Along, not stay in Listen");
+    assert(document.body.classList.contains("chanting"), "body must carry .chanting after auto-leave");
+    assert(/stale/.test(lineOf(document)), "chant line must say the link is stale: " + lineOf(document));
+    CT.setMode("chant"); /* must not toast-block any more */
+    assert(CT.chantMode, "switching to chant must work after auto-leave");
+  });
+
+  await test("V2 ended live session auto-leaves and does not block chant", () => {
+    const { CT, document } = newPage();
+    CT.liveViewer = true;
+    CT.chantMode = false;
+    document.body.classList.add("live-viewer");
+    CT.liveViewerEnded();
+    assert(!CT.liveViewer, "liveViewer must clear on ended");
+    assert(CT.chantMode, "must land back in Chant Along when the host stops");
+    assert(/host stopped sharing/.test(lineOf(document)), "chant line must say the host stopped: " + lineOf(document));
+  });
+
+  await test("V3 stale ?live= link on fresh load ends in Chant Along", async () => {
+    const { CT, document } = newPage({
+      url: "https://akhand-ramayan.pages.dev/?live=RAMAYN",
+      liveApi: () => ({ ok: true, missing: true, ended: false, live: false, viewers: 0, kand: null, idx: null, type: "", updatedAt: null }),
+    });
+    /* The load timer fires liveStartViewer at 60 ms; the pre-flight
+       fetch answers missing, so the app must never become a viewer
+       and must land in Chant Along. Poll like D1 — jsdom timers run
+       late under suite load. */
+    let ok = false;
+    for (let i = 0; i < 40; i++) {
+      await sleep(50);
+      if (CT.chantMode && !CT.liveViewer) { ok = true; break; }
+    }
+    assert(ok, "fresh load with a dead ?live= code must end in Chant Along, chantMode=" + CT.chantMode + " liveViewer=" + CT.liveViewer);
+    assert(document.body.classList.contains("chanting"), "body must carry .chanting");
+    assert(/stale/.test(lineOf(document)), "chant line must say the link is stale: " + lineOf(document));
+  });
+
+  await test("V4 Leave is visible in Listen mode while viewing, and leaving returns to Chant Along", () => {
+    const { CT, document } = newPage();
+    CT.liveViewer = true;
+    CT.chantMode = false; /* Listen mode — where Sandeep was stuck */
+    CT.paintLiveRow();
+    const top = document.getElementById("liveTop");
+    assert(top && !top.hidden, "top live row must show in Listen mode while viewing");
+    assert(!document.getElementById("liveTopViewer").hidden, "viewer wrap (Leave) must show in Listen mode");
+    assert(document.querySelector(".control-bar #liveLeaveBtn"), "Leave must be in the top row in Listen mode");
+    document.getElementById("liveLeaveBtn").click();
+    assert(!CT.liveViewer, "Leave must clear the viewer");
+    assert(CT.chantMode, "leaving must return to Chant Along, not strand you in Listen");
+  });
+
+  await test("V5 a live ?live= session still joins as a viewer", async () => {
+    const { CT, document } = newPage({
+      url: "https://akhand-ramayan.pages.dev/?live=ABCDEF",
+      liveApi: () => ({ ok: true, missing: false, ended: false, live: true, viewers: 0, kand: 4, idx: 10, type: "Doha 2", updatedAt: Date.now() }),
+    });
+    /* The pre-flight must not break real joins: a live session
+       still becomes a viewer and follows the host's verse. */
+    let ok = false;
+    for (let i = 0; i < 40; i++) {
+      await sleep(50);
+      if (CT.liveViewer) { ok = true; break; }
+    }
+    assert(ok, "a live ?live= session must still join as a viewer");
+    assert(!CT.chantMode, "a live viewer must not be forced into Chant Along");
+    assert(CT.idx === 10, "viewer must follow the host's verse, idx=" + CT.idx);
+    assert(/Following live/.test(lineOf(document)), "chant line must say Following live: " + lineOf(document));
   });
 
   const failed = results.filter((r) => !r.ok);
