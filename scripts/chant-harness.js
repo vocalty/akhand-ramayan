@@ -1,9 +1,13 @@
 /* Lab harness for the Akhand Ramayan Chant Along matcher + pace flow.
-   Dec 24, 2026 — 32 tests (17 regression from the Dec 23 suite, rebuilt
+   Dec 24, 2026 — 40 tests (17 regression from the Dec 23 suite, rebuilt
    after /tmp was wiped by a VM replacement, + 9 pace-flow tests, + 6
    Dec 24 live-audio tests: L1/L2 replay Sandeep's 94 s sample chant,
    P1 checks the pace estimator, S1/S2 check the stuck-at-Doha-60
-   relocation, N1 checks the no-match hint).
+   relocation, N1 checks the no-match hint, + 8 can't-hear tests W1–W8:
+   the no-speech escalation, the restart-proof warnings, the last-verse
+   hint, and the 1–2 s mic-level fast path with injected levels —
+   jsdom has no AudioContext, so the level tests inject RMS values
+   through __chantTest.chantMicLevelTest instead of hardware).
    Run: cd scripts && npm install jsdom && node chant-harness.js
    Loads index.html in jsdom, drives window.__chantTest directly — no
    microphone, no browser. Fake clock: the harness sets the flow time
@@ -592,6 +596,122 @@ async function main() {
     feed(CT, headWords(CT, 50, 8), true, T0 + 10000);
     assert(CT.idx === 50, "lock lands on 50, idx=" + CT.idx);
     assert(/following you/.test(line()), "hint cleared by the lock: " + line());
+  });
+
+  console.log("== Can't-hear warnings (Dec 24, silent-loop fix) ==");
+
+  /* A fake SpeechRecognition: the app only needs a constructor, a
+     start()/stop() pair, and plain handler properties it assigns. */
+  class FakeSR {
+    constructor() { this.started = false; this.stopped = false; }
+    start() { this.started = true; }
+    stop() { this.stopped = true; }
+  }
+  const lineOf = (document) => document.querySelector("#chantLineText").textContent;
+  /* Put the page in Chant Along at verseIdx and start the (fake)
+     recogniser fresh, like tapping the mic. Returns the instance. */
+  function startListening(CT, verseIdx, kandIdx) {
+    chantAt(CT, kandIdx || 4, kandIdx === 0 ? BAL : CT.VERSES, verseIdx, T0);
+    CT.startRecognition(FakeSR, true);
+    return CT.recognition;
+  }
+  function noSpeech(CT, n) {
+    for (let i = 0; i < n; i++) CT.recognition.onerror({ error: "no-speech" });
+  }
+  function fakeResult(text, isFinal) {
+    const r = { isFinal: !!isFinal };
+    r[0] = { transcript: text };
+    return { resultIndex: 0, results: [r] };
+  }
+
+  await test("W1 three consecutive no-speech errors show the can't-hear message", () => {
+    const { CT, document } = newPage();
+    const rec = startListening(CT, 342);
+    noSpeech(CT, 2);
+    assert(!/can't hear/.test(lineOf(document)), "no warning after 2 no-speech: " + lineOf(document));
+    noSpeech(CT, 1);
+    assert(CT.chantNoSpeechCount === 3, "count=" + CT.chantNoSpeechCount + " want 3");
+    assert(CT.chantNoSpeechShown, "can't-hear flag must be up");
+    assert(/can't hear any speech/.test(lineOf(document)), "warning must show: " + lineOf(document));
+    assert(/another phone or speaker/.test(lineOf(document)), "warning must say how to fix it: " + lineOf(document));
+    CT.stopChant(true);
+  });
+
+  await test("W2 the can't-hear warning survives a recogniser restart", () => {
+    const { CT, document } = newPage();
+    const rec1 = startListening(CT, 342);
+    noSpeech(CT, 3);
+    assert(/can't hear any speech/.test(lineOf(document)), "warning must be up before restart");
+    CT.recognition.onend(); /* the silent loop's restart */
+    assert(CT.recognition !== rec1, "restart must create a new recogniser instance");
+    assert(CT.chantListening, "still listening after restart");
+    assert(/can't hear any speech/.test(lineOf(document)), "restart must not overwrite the warning with Listening…: " + lineOf(document));
+    CT.stopChant(true);
+  });
+
+  await test("W3 last-verse start shows the tap-to-start hint, not 'chant from Doha 60'", () => {
+    const { CT, document } = newPage();
+    startListening(CT, 342);
+    assert(/tap the verse you're chanting/.test(lineOf(document)), "hint must say to tap the verse: " + lineOf(document));
+    assert(!/chant from Doha 60/.test(lineOf(document)), "must not say 'chant from Doha 60': " + lineOf(document));
+    CT.stopChant(true);
+  });
+
+  await test("W4 a real result after the warning clears it and matching proceeds", () => {
+    const { CT, document } = newPage();
+    startListening(CT, 97);
+    noSpeech(CT, 3);
+    assert(/can't hear any speech/.test(lineOf(document)), "warning must be up before the result");
+    CT.recognition.onresult(fakeResult(headWords(CT, 98, 8), true));
+    assert(!CT.chantNoSpeechShown, "warning flag must clear on a result");
+    assert(CT.idx === 98, "result must land on SK-099, idx=" + CT.idx);
+    assert(/following you/.test(lineOf(document)), "line must return to the match: " + lineOf(document));
+    CT.stopChant(true);
+  });
+
+  await test("W5 a 20 s dry stretch escalates without 3 no-speech errors", () => {
+    const { CT, document } = newPage();
+    startListening(CT, 342);
+    noSpeech(CT, 1);
+    assert(!/can't hear/.test(lineOf(document)), "no warning after 1 no-speech at T0");
+    CT.flowSetTime(T0 + 21000); /* the fake clock jumps 21 s ahead */
+    noSpeech(CT, 1);
+    assert(CT.chantNoSpeechCount === 2, "count=" + CT.chantNoSpeechCount + " want 2");
+    assert(/can't hear any speech/.test(lineOf(document)), "20 s dry must escalate: " + lineOf(document));
+    CT.stopChant(true);
+  });
+
+  await test("W6 flat mic levels show can't-hear within 2 s of starting", async () => {
+    const { CT, document } = newPage();
+    CT.chantMicLevelTest = () => 0; /* injected silence: the cancelled-speaker case */
+    startListening(CT, 342);
+    assert(CT.chantMicLevelActive, "level check must be running");
+    await sleep(2100); /* 200 ms ticks; verdict at ~1.5 s of flat levels */
+    assert(/can't hear any speech/.test(lineOf(document)), "flat levels must warn within 2 s: " + lineOf(document));
+    assert(!CT.chantMicLevelActive, "level check must stop after its verdict");
+    CT.stopChant(true);
+  });
+
+  await test("W7 healthy mic levels show no warning and stop the check", async () => {
+    const { CT, document } = newPage();
+    CT.chantMicLevelTest = () => 25; /* injected healthy speech level */
+    startListening(CT, 342);
+    await sleep(600); /* first tick (~200 ms) already sees a healthy level */
+    assert(!/can't hear/.test(lineOf(document)), "healthy levels must not warn: " + lineOf(document));
+    assert(/Listening/.test(lineOf(document)), "normal listening line must stand: " + lineOf(document));
+    assert(!CT.chantMicLevelActive, "level check must stop once levels are healthy");
+    CT.stopChant(true);
+  });
+
+  await test("W8 the 8 s no-result warning survives a recogniser restart", () => {
+    const { CT, document } = newPage();
+    startListening(CT, 342);
+    CT.chantWatchdogFired(); /* the lab hook fires the 8 s callback at once */
+    assert(CT.chantNoResultShown, "no-result flag must be up");
+    assert(/no words heard yet/.test(lineOf(document)), "watchdog message must show: " + lineOf(document));
+    CT.recognition.onend(); /* restart */
+    assert(/no words heard yet/.test(lineOf(document)), "restart must not overwrite the watchdog message: " + lineOf(document));
+    CT.stopChant(true);
   });
 
   const failed = results.filter((r) => !r.ok);
