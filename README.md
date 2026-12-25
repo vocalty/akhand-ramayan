@@ -382,6 +382,17 @@ Kebab-case, no spaces, dated versions `YYYY-MM-DD`. Kand data:
   tentative never pulls the page off a locked verse, mic restarts
   fresh on every Chant Along entry, stale recogniser sessions ignored,
   catch-up after jumping back. Commit `bb839b2` (current head).
+- **Dec 24, 2026 — live-audio fixes (lag, pace, stuck at "Doha 60").**
+  A 94-second Sundarkand sample showed the page 1–2 verses behind
+  the voice, the pace reading 3–5 wps for a ~1.4 wps chant, and the
+  page pinned on the Kand's last verse. A lock now consumes the
+  final-result buffer down to the next verse's head; the pace is
+  measured from final results' words per second; a repeat of the
+  previous verse is checked before the global scan; a fresh start
+  searches the whole Kand and a strong match behind the page
+  relocates it; ~8 s of heard-but-unmatched words shows a plain
+  "can't match — check the Kand or tap to resync" message. Lab:
+  jsdom harness 32/32 (see `docs/CHANT-TEST.md` §11).
 - **Dec 16, 2026 — READMEs refreshed** to the Dec 12 state: all-Kand
   counts and features, stale Sundar-only wording removed, Uttar
   "PART 1 ONLY" note cleaned up (the file has been merged complete
