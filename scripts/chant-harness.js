@@ -1,5 +1,5 @@
 /* Lab harness for the Akhand Ramayan Chant Along matcher + pace flow.
-   Dec 24, 2026 — 40 tests (17 regression from the Dec 23 suite, rebuilt
+   Dec 24, 2026 — 57 tests (17 regression from the Dec 23 suite, rebuilt
    after /tmp was wiped by a VM replacement, + 9 pace-flow tests, + 6
    Dec 24 live-audio tests: L1/L2 replay Sandeep's 94 s sample chant,
    P1 checks the pace estimator, S1/S2 check the stuck-at-Doha-60
@@ -13,7 +13,12 @@
    V1–V5 (Dec 24 night: a dead live session must never block Chant
    Along — missing/ended auto-leave, stale ?live= on load lands in
    Chant Along, Leave visible in Listen mode, a live session still
-   joins as a viewer).
+   joins as a viewer), + 5 cache-freshness tests C1–C5 (Dec 24
+   night: refresh must fetch fresh — _headers no-cache rules, sw.js
+   shell-v5 with no shell precache, nav fetch cache:"no-store"
+   before any cache read, offline fallback still stored; C5 runs
+   scripts/sw-check.js, the node-level behavioural check of the
+   real sw.js with stubbed Cache Storage / fetch).
    Run: cd scripts && npm install jsdom && node chant-harness.js
    Loads index.html in jsdom, drives window.__chantTest directly — no
    microphone, no browser. Fake clock: the harness sets the flow time
@@ -927,6 +932,59 @@ async function main() {
     assert(!CT.chantMode, "a live viewer must not be forced into Chant Along");
     assert(CT.idx === 10, "viewer must follow the host's verse, idx=" + CT.idx);
     assert(/Following live/.test(lineOf(document)), "chant line must say Following live: " + lineOf(document));
+  });
+
+  console.log("== Cache freshness (Dec 24): refresh must fetch fresh ==");
+  const SW_SRC = fs.readFileSync(path.join(DIR, "sw.js"), "utf8");
+  const HEADERS_SRC = fs.readFileSync(path.join(DIR, "_headers"), "utf8");
+
+  await test("C1 _headers: no-cache for /, /index.html, /sw.js — and nothing else", () => {
+    const blocks = HEADERS_SRC.split(/\n\s*\n/).map((b) => b.trim()).filter((b) => b && !b.startsWith("#"));
+    const rules = {};
+    for (const b of blocks) {
+      const lines = b.split("\n").map((l) => l.trim()).filter(Boolean);
+      for (const l of lines.slice(1)) {
+        const m = /^([^:]+):\s*(.+)$/.exec(l);
+        assert(m, "bad header line in _headers: " + l);
+        (rules[lines[0]] = rules[lines[0]] || {})[m[1]] = m[2];
+      }
+    }
+    for (const u of ["/", "/index.html", "/sw.js"]) {
+      assert(rules[u] && rules[u]["Cache-Control"] === "no-cache",
+        u + " must have exactly 'Cache-Control: no-cache', got: " + JSON.stringify(rules[u]));
+    }
+    const cacheUrls = Object.keys(rules).filter((u) => rules[u]["Cache-Control"]);
+    assert(cacheUrls.length === 3, "Cache-Control must be set on exactly 3 shell paths, got: " + cacheUrls.join(", "));
+  });
+
+  await test("C2 sw.js says shell-v5 and precaches no app shell", () => {
+    assert(/SHELL_CACHE = "ramcharitmanas-shell-v5"/.test(SW_SRC), "SHELL_CACHE must be v5");
+    const assets = /const SHELL_ASSETS = \[([\s\S]*?)\];/.exec(SW_SRC);
+    assert(assets, "SHELL_ASSETS block not found");
+    assert(!/"\.\/"/.test(assets[1]) && !/"\.\/index\.html"/.test(assets[1]),
+      "SHELL_ASSETS must not list ./ or ./index.html");
+  });
+
+  await test("C3 nav branch fetches fresh with cache:no-store before any cache read", () => {
+    const navIdx = SW_SRC.indexOf('req.mode === "navigate"');
+    assert(navIdx >= 0, "navigate branch not found in sw.js");
+    const nav = SW_SRC.slice(navIdx, navIdx + 2000);
+    const fetchAt = nav.indexOf('new Request(req, { cache: "no-store" })');
+    assert(fetchAt >= 0, "nav fetch must use cache:\"no-store\"");
+    const matchAt = nav.indexOf("c.match(");
+    assert(matchAt > fetchAt, "cache must only be read after the network fetch, as a fallback");
+  });
+
+  await test("C4 nav branch still stores the fresh copy (offline fallback stays available)", () => {
+    const navIdx = SW_SRC.indexOf('req.mode === "navigate"');
+    const nav = SW_SRC.slice(navIdx, navIdx + 2000);
+    assert(/c\.put\(req, copy\)/.test(nav), "nav must write the fresh response into the cache for offline fallback");
+  });
+
+  await test("C5 node sw-check passes (behavioural: install, nav fresh, nav fallback, _headers)", () => {
+    const { execFileSync } = require("child_process");
+    const out = execFileSync("node", [path.join(DIR, "scripts", "sw-check.js")], { encoding: "utf8" });
+    assert(/8\/8 passed/.test(out), "sw-check.js must pass 8/8, got: " + out.trim().split("\n").pop());
   });
 
   const failed = results.filter((r) => !r.ok);

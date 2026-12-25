@@ -211,6 +211,44 @@ def check_js() -> None:
         tmp.unlink(missing_ok=True)
 
 
+def check_headers() -> None:
+    """_headers must serve the app shell no-cache (Dec 24, 2026 rule:
+    a refresh must always pick up the new version from the backend).
+    Kand JSONs / audio are deliberately NOT listed — they stay cached
+    for offline listening (see sw.js)."""
+    path = ROOT / "_headers"
+    if not path.exists():
+        fail("missing _headers: the app shell must be served no-cache")
+        return
+    text = path.read_text(encoding="utf-8")
+    blocks = [
+        b.strip()
+        for b in re.split(r"\n\s*\n", text)
+        if b.strip() and not b.strip().startswith("#")
+    ]
+    rules: dict[str, dict[str, str]] = {}
+    for b in blocks:
+        lines = [ln.strip() for ln in b.splitlines() if ln.strip()]
+        url = lines[0]
+        for ln in lines[1:]:
+            m = re.match(r"([^:]+):\s*(.+)$", ln)
+            if m:
+                rules.setdefault(url, {})[m.group(1)] = m.group(2)
+    for u in ("/", "/index.html", "/sw.js"):
+        if rules.get(u, {}).get("Cache-Control") != "no-cache":
+            fail(f"_headers: {u} must have exactly 'Cache-Control: no-cache'")
+    cache_urls = [u for u, h in rules.items() if "Cache-Control" in h]
+    if len(cache_urls) != 3:
+        fail(f"_headers: Cache-Control must be set on exactly the 3 shell "
+             f"paths, got {cache_urls}")
+    for ln in text.splitlines():
+        if ln.strip().startswith("#"):
+            continue
+        if "no-store" in ln:
+            fail("_headers: must not use no-store (no-cache already "
+                 "guarantees freshness)")
+
+
 def main() -> int:
     kand_files = sorted((ROOT / "kands").glob("*.json")) if (ROOT / "kands").exists() else []
     if (ROOT / "sundarkand.json").exists():
@@ -220,6 +258,7 @@ def main() -> int:
     for path in kand_files:
         check_kand(path)
     check_references()
+    check_headers()
     check_js()
 
     total = sum(verse_totals.values())
