@@ -219,9 +219,9 @@ the flow whenever it disagrees.
    it and the flow restarts there after two fresh locks.
 6. Tap any verse to resync. Expected: the flow stops immediately and
    follows from the verse you tapped.
-7. Lab check (Dec 24, jsdom harness, **40/40** — the Dec 23 suite
-   plus 9 pace-flow tests, 6 live-audio tests (§11) and 8 can't-hear
-   tests (§12)): no flow
+7. Lab check (Dec 24, jsdom harness, **47/47** — the Dec 23 suite
+   plus 9 pace-flow tests, 6 live-audio tests (§11), 8 can't-hear
+   tests (§12) and 7 simplify tests (§13)): no flow
    before 2 locks; words light progressively on the clock with no
    new results; the verse advances on the clock at the measured pace;
    the flow freezes after ~3 s of recognition silence and unfreezes
@@ -273,7 +273,7 @@ Device checklist (phone, Safari):
 4. With the wrong Kand open, chant for ~10 seconds. Expected: the
    plain "can't match" message appears (no silent wrong verse); tap
    the verse you're on and it follows again.
-Lab check (Dec 24, jsdom harness, **40/40**): the 94-second sample
+Lab check (Dec 24, jsdom harness, **47/47**): the 94-second sample
 keeps the page within 1 verse of the chant and catches up within 8 s
 of each verse change; the measured pace is ~1.4 wps (within 30% of
 the true rate); starting on Sundar idx 342 ("Doha 60") relocates to
@@ -341,7 +341,7 @@ Device checklist (phone, Safari):
    Expected: the "no words heard yet" message appears and stays up
    through recogniser restarts (it must not flicker back to
    "Listening…").
-Lab check (Dec 24, jsdom harness, **40/40**): three consecutive
+Lab check (Dec 24, jsdom harness, **47/47**): three consecutive
 `no-speech` errors show the can't-hear message; the message survives
 a recogniser restart; the last-verse start shows the tap-to-start
 hint; a real result after the warning clears it and matching
@@ -351,6 +351,84 @@ levels show no warning and stop the check; the 8 s no-result warning
 survives a restart. The mic-level tests inject RMS values through
 `__chantTest.chantMicLevelTest` (jsdom has no AudioContext); the
 level threshold is ~5 RMS (byte time-domain units) held for 1.5 s.
+
+## 13. Simplify — Chant Along first, 2-word follow (new, Dec 24, 2026)
+Sandeep's Dec 24 evening retest: the recogniser now returns words,
+but garbled fragments ("भी देख रही रखा है भाई चेहरा भैया सुख है")
+that matched no verse, so the page could not move — "it picks up a
+word or two, then misses, then picks up again" — and the bottom
+chant bar was visibly broken at phone width (Share live / Copy /
+status / Stop overlapping each other, the mic overlapping the verse
+chip). He asked for one priority: listening and identifying the
+chant within 2 words, with Chant Along as the default view.
+What changed:
+1. **Chant Along is the default.** The app opens in Chant Along;
+   Listen is secondary (tap it to switch back, or open with
+   `?mode=listen`). The mic is ready on load — one tap starts it.
+   iOS needs a tap, so recognition is never auto-started. The
+   default is not remembered: every load opens in Chant Along.
+2. **Share live + Copy moved to the top row.** They sit in the
+   control bar (next to search/theme) and scroll horizontally
+   instead of overlapping. The bottom chant bar has no live
+   controls at all now — only mic, Heard line, verse. The live
+   link is never displayed; Copy copies it straight from the code.
+3. **The chant bar is quieter.** The Listen seek row is hidden in
+   Chant Along, and the verse chip truncates with an ellipsis
+   instead of overflowing into the mic. The can't-hear warning is
+   unchanged (§12) and never covers the Heard line or the verse.
+4. **2-word follow made robust (three matcher fixes).**
+   - *Cross-verse bridge:* words straddling a verse boundary (tail
+     of one verse, head of the next) now tentatively follow to the
+     next verse — before, neither verse alone had 2 matching words
+     and nothing moved. Tentative only: a bridge alone never locks.
+   - *Fuzzy consume-tail:* after a final, the buffer used to be
+     wiped whenever the run's last word was matched fuzzily
+     ("सुख" heard, "सुत" in the verse) — 15 of 27 finals on the
+     Dec 24 sample — so every result re-found the verse from
+     scratch. The tail cut now matches fuzzily, like the matcher.
+   - *Mid-verse entry lighting:* the word-lighter only looked 3
+     words ahead from the verse start, so a mid-verse entry never
+     lit anything and never counted as locked — the screenshot line
+     matched SK-104 but lit 0 words. It now seeks once per result
+     for a strong match (≥0.82: exact, phon-equal or prefix) among
+     the freshest heard words and lights from there. The lit prefix
+     means "the app places you here", not "it heard every word".
+   A tentative position now holds across garbled no-match results
+   instead of being dropped. Guardrails unchanged: distant 2-word
+   jumps stay blocked, Ram/Shri/Jai/Prabhu-only input still never
+   matches, repeat step-back / relocation / pace-from-finals /
+   can't-hear layers all still pass.
+Lab check (Dec 24, jsdom harness, **47/47** — 40 before plus 7 new
+D-tests): app opens in Chant Along with the mic ready but not
+auto-started; Share/Copy are in the top row and absent from the
+chant bar; the screenshot heard line now lights 12 words
+tentatively on the interim and locks 12 solid on the final, buffer
+kept; a sparse boundary pair ("बिपिन सुख") bridges tentatively to
+the next verse and a 2-word final alone does not lock it; a
+tentative advance holds across garbled no-match results and locks
+when real words arrive; the chant bar has no time row in Chant
+Along and the verse chip truncates; live top controls show while
+hosting and Leave shows while viewing. Sample replay before/after
+(94 s Sundarkand sample, SK-098 to SK-105): first lock 11 words →
+6 words; segments ending locked 21/25 → 25/25; segments ending lit
+21/25 → 25/25; max lag still 1 verse; segments ending behind still
+4/25; finals wiping the buffer 15/27 → 13/27.
+Phone checklist (iPhone, Safari):
+1. Open the link fresh (no `?mode=`). Expected: the app opens in
+   Chant Along (Chant Along tab active), the chant line says "Tap
+   mic to chant", the mic is NOT already listening.
+2. Look at the top row. Expected: "Share live" is up there next to
+   search/theme. The bottom chant bar shows only mic, Heard line
+   and verse — no Share/Copy/Stop row, nothing overlapping.
+3. Tap the mic and chant (or play the sample audio from a second
+   phone/speaker). Expected: the page follows within 2 words — the
+   verse lights as you chant and locks, and it does not lose its
+   place when the recogniser returns a garbled fragment.
+4. Tap Share live, then Copy. Expected: both are in the top row,
+   the link copies, and the chant bar stays clean while hosting.
+5. Play audio from this phone's own speaker. Expected: the
+   can't-hear warning still appears within ~2 s and does not cover
+   the Heard line or the verse (§12).
 
 ## If it fails — send me this
 - Which device + browser (e.g. "iPhone Safari", "laptop Chrome").
