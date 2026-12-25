@@ -219,8 +219,9 @@ the flow whenever it disagrees.
    it and the flow restarts there after two fresh locks.
 6. Tap any verse to resync. Expected: the flow stops immediately and
    follows from the verse you tapped.
-7. Lab check (Dec 24, jsdom harness, **32/32** — the Dec 23 suite
-   plus 9 pace-flow tests and 6 live-audio tests, §11): no flow
+7. Lab check (Dec 24, jsdom harness, **40/40** — the Dec 23 suite
+   plus 9 pace-flow tests, 6 live-audio tests (§11) and 8 can't-hear
+   tests (§12)): no flow
    before 2 locks; words light progressively on the clock with no
    new results; the verse advances on the clock at the measured pace;
    the flow freezes after ~3 s of recognition silence and unfreezes
@@ -272,13 +273,84 @@ Device checklist (phone, Safari):
 4. With the wrong Kand open, chant for ~10 seconds. Expected: the
    plain "can't match" message appears (no silent wrong verse); tap
    the verse you're on and it follows again.
-Lab check (Dec 24, jsdom harness, **32/32**): the 94-second sample
+Lab check (Dec 24, jsdom harness, **40/40**): the 94-second sample
 keeps the page within 1 verse of the chant and catches up within 8 s
 of each verse change; the measured pace is ~1.4 wps (within 30% of
 the true rate); starting on Sundar idx 342 ("Doha 60") relocates to
 the chant within the first 3 finals; starting on Bal Kand's Doha 60
 also leaves it; the no-match hint shows after ~8 s and clears on a
 lock. Fixture: `scripts/chant-sample-dec24.json`.
+
+## 12. Can't-hear warnings — the silent loop (new, Dec 24, 2026)
+Sandeep played the same Sundarkand recording loud and clear from
+the phone's own speaker and the app never moved: the "Heard:" line
+stayed empty — zero recogniser results, not garbled words — while
+the chant line kept saying "Listening…". Lab diagnosis from the
+code: when the recogniser hears no speech it fires `no-speech`,
+which the error handler swallowed silently, then `onend` restarted
+the recogniser, which fired `no-speech` again — a silent loop
+forever. Most likely trigger: audio from the same phone's speaker
+is stripped out of its own mic by iOS echo cancellation, so the
+recogniser hears near-silence. (The Dec 12 proof that "iPhone
+Safari listens" was his own live voice into the mic, not speaker
+playback.) Two more defects in the same loop: the 8 s no-result
+watchdog *was* re-armed on every restart, but every restart also
+re-ran "Listening… chant from …", overwriting the watchdog's
+message — so the user almost always saw "Listening…" even after
+minutes of hearing nothing. And the start hint said "chant from
+Doha 60" when parked on the Kand's last verse — a dead end.
+Fixes, in three layers:
+1. **Fast mic-level check (1–2 s).** On a fresh mic start the app
+   measures the live mic level (AudioContext + Analyser, RMS every
+   200 ms). If it stays near-zero for ~1.5 s, the chant line says
+   plainly, at once: "I can't hear any speech — audio playing from
+   this phone's own speaker is cancelled out of its mic. Chant into
+   the mic yourself, or play the audio from another phone or speaker
+   while this phone only listens." The check stops its tracks as
+   soon as it reaches a verdict (healthy level, can't-hear, or
+   first result), so no second capture is held while the recogniser
+   listens; it never runs on the ~60 s restarts.
+2. **No-speech counting (second layer).** Consecutive `no-speech`
+   errors are counted across restarts (reset on any result). Three
+   in a row, or 20 s of listening with zero results, shows the same
+   plain message — for the case where there *is* audio but the
+   recogniser can't make speech of it.
+3. **Sticky warnings.** The can't-hear message and the 8 s
+   "no words heard yet" message are never overwritten by a
+   recogniser restart's "Listening…" line. Either clears only on an
+   actual result, a tap-to-resync, or stop.
+4. **Last-verse hint.** Entering Chant Along parked on the Kand's
+   last verse now says "tap the verse you're chanting to start
+   there" instead of "chant from <last verse>".
+The "↑ Back to <verse>" recenter pill is unchanged on purpose: it
+correctly shows where the app is parked, and disappears once the
+app follows — the fix is the hearing, not the pill.
+Device checklist (phone, Safari):
+1. Open Sundarkand, scroll to the last verse ("Doha 60"), tap
+   🎙 Chant Along, tap the mic. Expected: the start line says "tap
+   the verse you're chanting to start there", not "chant from
+   Doha 60".
+2. With the mic on, play the Sundarkand recording from this phone's
+   own speaker. Expected: within ~2 seconds the chant line says
+   "I can't hear any speech" and explains why — not "Listening…".
+3. Now chant into the mic yourself (or play the recording from a
+   second phone/speaker while this phone only listens). Expected:
+   the warning clears on the first recognised words and the screen
+   follows your chant.
+4. With the mic on and the room silent, wait ~10 seconds.
+   Expected: the "no words heard yet" message appears and stays up
+   through recogniser restarts (it must not flicker back to
+   "Listening…").
+Lab check (Dec 24, jsdom harness, **40/40**): three consecutive
+`no-speech` errors show the can't-hear message; the message survives
+a recogniser restart; the last-verse start shows the tap-to-start
+hint; a real result after the warning clears it and matching
+proceeds; a 20 s dry stretch escalates without 3 errors; flat
+injected mic levels show can't-hear within 2 s of starting, healthy
+levels show no warning and stop the check; the 8 s no-result warning
+survives a restart. The mic-level tests inject RMS values through
+`__chantTest.chantMicLevelTest` (jsdom has no AudioContext); the
+level threshold is ~5 RMS (byte time-domain units) held for 1.5 s.
 
 ## If it fails — send me this
 - Which device + browser (e.g. "iPhone Safari", "laptop Chrome").
