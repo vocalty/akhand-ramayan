@@ -24,11 +24,17 @@ GitHub repo and deploys every push to `main` automatically
 2. **Run the pre-push checklist** — `STANDARDS.md` (g): JSON
    parses, verse counts match `kands/README.md`, 10 spot-checks
    on changed verses, app loads locally, chant matching works,
-   no never-deploy files in the deploy set. **If `index.html`
-   changed, bump `SHELL_CACHE` in `sw.js`** (v3 → v4, …) — the
-   shell is precached under that name and the old cache is only
-   deleted when a new service-worker version installs, so a
-   returning visitor otherwise keeps the old app.
+   no never-deploy files in the deploy set. **Cache rule (Dec 24,
+   2026 — supersedes the old v4 rule): the shell is NEVER cached
+   as a servable copy, so there is no `SHELL_CACHE` bump on an
+   `index.html` change any more.** Freshness is guaranteed by two
+   layers that must both stay intact: (a) `sw.js` fetches the
+   shell with `cache: "no-store"` and never precaches it, and
+   (b) `_headers` serves `/`, `/index.html` and `/sw.js` with
+   `Cache-Control: no-cache`. Bump `SHELL_CACHE` only when the
+   precached asset set in `sw.js` changes. `scripts/validate.py`
+   fails the run if `_headers` is missing or wrong — run it
+   before every push.
 3. **Commit** — one change per commit, clear message
    (`STANDARDS.md` (d)).
 4. **Push to GitHub `main` — only after Sandeep approves.**
@@ -48,12 +54,13 @@ GitHub repo and deploys every push to `main` automatically
 | File | What it is | Changes? |
 |---|---|---|
 | `index.html` | The whole app | Often — this is what updates most |
+| `_headers` | Cache rules: `Cache-Control: no-cache` for `/`, `/index.html`, `/sw.js` (Dec 24, 2026 — Sandeep's rule: a refresh must always fetch the new version). Never remove it; `validate.py` fails the run if it is missing or wrong | Only when the cache policy changes |
 | `functions/api/live/[[path]].js` | Pages Function: forwards `/api/live/*` to the LiveSession Durable Object | With Live Share changes |
 | `live-sync-worker/` | The Durable Object Worker source (deployed separately — see below) | With Live Share changes |
 | `sundarkand.json` | All 343 Sundarkand verses | Rarely |
 | `kands/*.json` | All 7 Kand datasets (Bal 1,955 · Ayodhya 1,649 · Aranya 356 · Kishkindha 193 · Sundar 343 · Lanka 803 · Uttar 874 = 6,173 verses), verified complete | Rarely |
 | `manifest.webmanifest` | PWA name, icons, theme colour | Rarely |
-| `sw.js` | Service worker (offline + install) | Whenever `index.html` changes — bump `SHELL_CACHE` (rule in the checklist above) |
+| `sw.js` | Service worker (offline + install) | When the worker logic or the precached asset set changes — the shell itself is fetched fresh with `cache: "no-store"` and is never precached, so an `index.html` change needs NO cache bump any more (rule in the checklist above) |
 | `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `favicon-32.png`, `icon.svg` | Diya icons | Almost never |
 | `STANDARDS.md`, `STRUCTURE.md`, `README.md`, `docs/`, `scripts/`, `archive/` | Rulebook, docs, scripts, backups | **Never deployed** (Pages serves the site files; these are project files only) |
 
@@ -68,17 +75,22 @@ GitHub repo and deploys every push to `main` automatically
 - **Pages deploy failed:** read the deploy log in the Pages
   dashboard; the error is usually a file problem (bad JSON, a
   missing file). Fix it locally, verify, commit, push again.
-- **Site shows the old version:** first check `SHELL_CACHE` in
-  `sw.js` was bumped with the `index.html` change — if it was
-  not, bump it and push again; the old precached shell is only
-  deleted when a new service-worker version installs. Then
-  hard-refresh — iPhone Safari: close the tab and reopen the
-  link; Chrome: hold the refresh button and choose "Hard
-  Reload". Note: the in-app browser (e.g. inside the Muse app)
-  does not run service workers at all, so a tab that is already
-  open there can only be refreshed by closing it completely and
-  reopening the plain link — reloading the same tab is not
-  enough.
+- **Site shows the old version:** the shell is never served from
+  cache while the network works (Dec 24, 2026 rule), so check the
+  layers in order. (1) Is `_headers` in the repo root and deployed?
+  `curl -sI https://akhand-ramayan.pages.dev/ | grep -i cache-control`
+  must show `no-cache` — if it does not, the file is missing from
+  the deploy, not the app. (2) Is the live `sw.js` the new one?
+  it must say `shell-v5` and fetch navigations with
+  `cache: "no-store"`. (3) If both are right and a tab still shows
+  the old app, that tab holds the old page in memory — close the
+  tab completely and reopen the plain link; reloading the same tab
+  is not enough for a tab that was restored from a suspended state.
+  Note: the in-app browser (e.g. inside the Muse app) does not run
+  service workers at all, so there the `_headers` layer is the one
+  doing the work — a refresh revalidates, but a tab already open
+  still needs one full close. Never "fix" this by removing
+  `_headers` or re-precaching the shell.
 - **A file is missing after deploy:** check it is committed in
   the repo at the right path (root, or `kands/`). Only committed
   files deploy. Backups, docs, and scripts are deliberately not

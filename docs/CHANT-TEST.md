@@ -219,10 +219,10 @@ the flow whenever it disagrees.
    it and the flow restarts there after two fresh locks.
 6. Tap any verse to resync. Expected: the flow stops immediately and
    follows from the verse you tapped.
-7. Lab check (Dec 24, jsdom harness, **52/52** — the Dec 23 suite
+7. Lab check (Dec 24, jsdom harness, **57/57** — the Dec 23 suite
    plus 9 pace-flow tests, 6 live-audio tests (§11), 8 can't-hear
-   tests (§12), 7 simplify tests (§13) and 5 viewer-trap tests
-   (§14)): no flow
+   tests (§12), 7 simplify tests (§13), 5 viewer-trap tests (§14)
+   and 5 cache-freshness tests (§15)): no flow
    before 2 locks; words light progressively on the clock with no
    new results; the verse advances on the clock at the measured pace;
    the flow freezes after ~3 s of recognition silence and unfreezes
@@ -274,7 +274,7 @@ Device checklist (phone, Safari):
 4. With the wrong Kand open, chant for ~10 seconds. Expected: the
    plain "can't match" message appears (no silent wrong verse); tap
    the verse you're on and it follows again.
-Lab check (Dec 24, jsdom harness, **52/52**): the 94-second sample
+Lab check (Dec 24, jsdom harness, **57/57**): the 94-second sample
 keeps the page within 1 verse of the chant and catches up within 8 s
 of each verse change; the measured pace is ~1.4 wps (within 30% of
 the true rate); starting on Sundar idx 342 ("Doha 60") relocates to
@@ -342,7 +342,7 @@ Device checklist (phone, Safari):
    Expected: the "no words heard yet" message appears and stays up
    through recogniser restarts (it must not flicker back to
    "Listening…").
-Lab check (Dec 24, jsdom harness, **52/52**): three consecutive
+Lab check (Dec 24, jsdom harness, **57/57**): three consecutive
 `no-speech` errors show the can't-hear message; the message survives
 a recogniser restart; the last-verse start shows the tap-to-start
 hint; a real result after the warning clears it and matching
@@ -399,7 +399,7 @@ What changed:
    jumps stay blocked, Ram/Shri/Jai/Prabhu-only input still never
    matches, repeat step-back / relocation / pace-from-finals /
    can't-hear layers all still pass.
-Lab check (Dec 24, jsdom harness, **52/52** — 47 before plus 5 new
+Lab check (Dec 24, jsdom harness, **57/57** — 47 before plus 5 new
 V-tests (§14)): app opens in Chant Along with the mic ready but not
 auto-started; Share/Copy are in the top row and absent from the
 chant bar; the screenshot heard line now lights 12 words
@@ -466,7 +466,7 @@ tap Leave first to chant along." Two separate causes:
   too, whenever you are a viewer. Host-side Live Share behaviour
   is unchanged, and a live `?live=` session still joins as a
   viewer and follows the host.
-Lab check (Dec 24, jsdom harness, **52/52** — 47 before plus 5 new
+Lab check (Dec 24, jsdom harness, **57/57** — 47 before plus 5 new
 V-tests): a missing session auto-leaves and does not block chant;
 an ended session auto-leaves and does not block chant; a fresh
 load with a stale `?live=RAMAYN` ends in Chant Along, never a
@@ -487,6 +487,84 @@ Phone checklist (iPhone, in-app browser — the important one):
    — no "following a live session" toast, no trap.
 3. While viewing a live session, tap Leave in the top row.
    Expected: you land back in Chant Along, ready to tap the mic.
+
+## §15 Never a cached shell — refresh always fetches fresh (Dec 24, night)
+
+Sandeep's standing rule: **every refresh of the same link on his
+phone must pick up the new version from the backend — never a
+cached version.** The §14 fix (bump the shell cache on every
+change) was not enough for that: it still served the shell from
+the precache whenever the network fetch failed or the tab was
+restored, and it did nothing at all in the in-app browser, which
+does not run service workers. So the shell is now never cached
+as a servable copy at all — three layers, each independent:
+- *Service worker (`sw.js`, shell cache `v5`).* The navigate
+  handler fetches `index.html` fresh with `cache: "no-store"`,
+  so the HTTP cache is bypassed entirely — no stale copy can be
+  served even if an old response was stored under permissive
+  headers, or the file is served from a host that ignores
+  `_headers` (the legacy Workers fallback). `index.html` is no
+  longer precached at install (only the manifest, icons and
+  `sundarkand.json` are). The fresh response is still written
+  into the shell cache, so the cached copy stays current — but it
+  is read ONLY when the network fails or answers non-OK, i.e.
+  genuine offline. The v4 rule ("bump `SHELL_CACHE` on every
+  `index.html` change") is superseded: the version only needs
+  bumping when the precached asset set changes; a changed `sw.js`
+  still installs a new worker on its own.
+- *HTTP headers (new file `_headers` at the repo root — Pages
+  reads it on deploy).* `Cache-Control: no-cache` for `/`,
+  `/index.html` and `/sw.js`: the browser may store the response
+  but MUST revalidate it with the server before every reuse, so
+  a refresh after a deploy always gets the new file (200 if it
+  changed, 304 if it did not). `no-store` was deliberately not
+  used: it buys nothing over `no-cache` for freshness and would
+  force a full re-download even when nothing changed. This is
+  the layer that covers Sandeep's in-app browser, which never
+  runs the service worker — WebKit honours standard HTTP cache
+  directives, so its refreshes revalidate too.
+- *Edge (nothing to do).* Cloudflare Pages does not cache HTML
+  at the edge by default, so no dashboard Cache Rule is needed
+  — and none should be added with a long TTL for HTML, or it
+  would reintroduce exactly the staleness this section removes.
+What stays cached, and why: Kand JSONs and audio. The service
+worker keeps them (stale-while-revalidate for JSONs, cache-first
+with range support for audio) for offline listening — they are
+data, not the app, they change rarely, and offline listening is
+a product requirement. `/api/*` (Live Share) was never cached
+and still isn't. The app's visible behaviour, Chant Along
+matching, Live Share and the can't-hear layers are unchanged.
+One honest caveat: a page already loaded in a tab lives in that
+tab's memory — no server or cache rule can replace it while the
+tab stays open. So the tab Sandeep has open right now still
+needs **one** close + fresh open of the plain link; after that,
+every refresh fetches fresh.
+Lab check (Dec 24, jsdom harness, **57/57** — 52 before plus 5 new
+C-tests (§15), and `scripts/sw-check.js`, a node-level check that
+actually executes the real `sw.js` with stubbed Cache Storage and
+fetch — **8/8**): the `_headers` rules are exactly `no-cache` for
+`/`, `/index.html`, `/sw.js` and for nothing else; `sw.js` says
+`shell-v5` and precaches no shell; the navigate branch fetches
+with `cache: "no-store"` before any cache read; the fresh copy is
+still stored for the offline fallback; a failed or 500 network
+answer serves the cached fallback; with no cache and no network
+it answers 504 (never a stale guess); activate deletes the old
+v4 cache. (The SW itself cannot run in jsdom — `sw-check.js` is
+the behavioural proof; `scripts/validate.py` now also fails the
+run if `_headers` is missing or wrong.)
+Phone checklist (iPhone, in-app browser — the important one):
+1. **Close the tab completely once** — not just reload it — and
+   open the plain link `https://akhand-ramayan.pages.dev/` (no
+   `?live=`). Expected: the app opens in Chant Along, with
+   "Share live" in the top row. This one close is the last time
+   a stale tab has to be killed by hand.
+2. After a later push lands, just refresh the same link (pull
+   down, or the refresh button). Expected: the new version
+   arrives — Chant Along still first, and any visible change
+   from the push shows up. No tab close, no cache clearing.
+3. Turn on airplane mode and reopen the app. Expected: the last
+   version you loaded still opens and chants work offline
+   (the cached fallback is only for genuine offline).
 
 ## If it fails — send me this
 - Which device + browser (e.g. "iPhone Safari", "laptop Chrome").
