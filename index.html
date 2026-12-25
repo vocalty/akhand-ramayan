@@ -1360,6 +1360,7 @@ function jumpTo(i){
   if(currentTab==="more")return;
   if(chantMode){
     chantFinal="";chantLastScore=0;chantLiveTentative=false;chantConfident=false;chantNoLockSince=0;chantNoLockHintShown=false;
+    chantNoSpeechCount=0;chantNoSpeechSince=0;chantClearHearingWarnings(); /* tap-to-resync clears a can't-hear warning: the user re-anchored */
     flowReset(); /* tap-to-resync kills the pace flow too: the tapped verse is the new anchor, and a fresh run re-measures its pace */
     chantTentativeFrom=idx; /* tap-to-resync: the tapped verse IS the confirmed position — the global scan must not keep skipping everything before the old anchor */
     var rh=$("chantHeard");if(rh)rh.textContent=""; /* resync: fresh utterance, bar visible again */
@@ -1696,6 +1697,7 @@ function toast(msg){
 }
 function stopChant(silent){
   chantListening=false;chantFinal="";chantLastScore=0;chantLastHeard="";chantLiveTentative=false;chantConfident=false;chantNoLockSince=0;chantNoLockHintShown=false;
+  chantNoSpeechCount=0;chantNoSpeechSince=0;chantClearHearingWarnings();chantStopMicLevelCheck();
   flowReset(); /* pace flow: mic off ends the flow session (and clears any reactive-fallback latch) */
   chantTentativeFrom=idx; /* stopping (re)anchors the confirmed position at the current verse */
   clearChantWatchdog();
@@ -2823,6 +2825,98 @@ var chantSession=0,chantSRClass=null; /* mic session (Dec 12, mic fix):
    incremented on every (re)start; stale recogniser callbacks from a
    previous session (e.g. after a Listen <-> Chant Along switch) are
    ignored, so a dead recogniser can never hijack the live one. */
+/* Can't-hear warnings (Dec 24, Sandeep's silent-loop report): two
+   sticky flags — the 8s watchdog's "no words heard yet" and the
+   "I can't hear any speech" escalation. A recogniser restart must
+   NEVER overwrite either with "Listening…"; they clear only on an
+   actual result, a tap-to-resync, or stop. */
+var chantNoResultShown=false,chantNoSpeechCount=0,chantNoSpeechSince=0,chantNoSpeechShown=false;
+function chantCantHearMsg(){
+  return "🎙 I can't hear any speech — audio playing from this phone's own speaker is cancelled out of its mic. Chant into the mic yourself, or play the audio from another phone or speaker while this phone only listens.";
+}
+function chantShowCantHear(){chantNoSpeechShown=true;chantSay(chantCantHearMsg())}
+function chantClearHearingWarnings(){chantNoSpeechShown=false;chantNoResultShown=false}
+/* The normal listening line, used wherever the chant line returns to
+   "listening" (start, restart, first result after a warning). When
+   parked on the LAST verse of the Kand, "chant from <last verse>" is
+   a dead end — say to tap the verse being chanted instead. */
+function chantListeningLine(){
+  if(VERSES&&VERSES.length&&idx>=VERSES.length-1)
+    return "🎙 Listening… tap the verse you're chanting to start there — you're on the last verse of this Kand.";
+  return "🎙 Listening… chant from "+VERSES[idx].type+". Slow and clear works best.";
+}
+/* No-speech escalation (second layer): 3 consecutive no-speech
+   errors, or 20 s of listening with zero results across restarts,
+   means the mic hears nothing the recogniser can use — say so
+   plainly instead of looping silently. */
+function chantCheckNoSpeech(){
+  if(!chantListening||chantNoSpeechShown)return;
+  if(chantNoSpeechCount>=3||(chantNoSpeechSince&&flowNow()-chantNoSpeechSince>=20000))
+    chantShowCantHear();
+}
+/* Fast mic-level check (Dec 24, 1–2 s requirement): the recogniser's
+   own no-speech error takes several seconds to arrive, so do not
+   wait for it. Sample the live mic level (AudioContext + Analyser,
+   RMS every 200 ms). If it stays near-zero for ~1.5 s after
+   starting, the mic is hearing near-silence — exactly the
+   same-phone-speaker-playback case, where iOS echo cancellation
+   strips the playback out of the mic stream — and the can't-hear
+   message shows within ~2 s. The check runs only on a fresh start,
+   never on the ~60 s restarts, and stops its tracks as soon as it
+   reaches a verdict (healthy level, can't-hear, or first result),
+   so no second capture is held while the recogniser listens.
+   chantLevelTestFn is the lab hook (see __chantTest): a function
+   returning an RMS value, used by the harness because jsdom has no
+   AudioContext. */
+var CHANT_LEVEL_SILENCE_RMS=5,CHANT_LEVEL_SILENCE_MS=1500,CHANT_LEVEL_TICK_MS=200;
+var chantLevelTimer=0,chantLevelCtx=null,chantLevelStream=null,chantLevelAnalyser=null,chantLevelLowSince=0,chantLevelTestFn=null,chantLevelWanted=false;
+function chantMicLevelSample(){
+  if(chantLevelTestFn)return chantLevelTestFn();
+  if(!chantLevelAnalyser)return -1;
+  var buf=new Uint8Array(chantLevelAnalyser.fftSize);
+  chantLevelAnalyser.getByteTimeDomainData(buf);
+  var sum=0;for(var i=0;i<buf.length;i++){var d=buf[i]-128;sum+=d*d}
+  return Math.sqrt(sum/buf.length);
+}
+function chantMicLevelTick(){
+  if(!chantListening)return chantStopMicLevelCheck();
+  var rms=chantMicLevelSample();
+  if(rms<0)return; /* analyser not ready yet — wait for the next tick */
+  if(rms>=CHANT_LEVEL_SILENCE_RMS){chantStopMicLevelCheck();return} /* healthy level: mic hears sound, check done */
+  if(!chantLevelLowSince)chantLevelLowSince=Date.now();
+  else if(Date.now()-chantLevelLowSince>=CHANT_LEVEL_SILENCE_MS){
+    chantShowCantHear();
+    chantStopMicLevelCheck();
+  }
+}
+function chantStopMicLevelCheck(){
+  chantLevelWanted=false;
+  if(chantLevelTimer){clearInterval(chantLevelTimer);chantLevelTimer=0}
+  chantLevelLowSince=0;
+  if(chantLevelStream){try{chantLevelStream.getTracks().forEach(function(t){t.stop()})}catch(e){}chantLevelStream=null}
+  if(chantLevelCtx){try{var c=chantLevelCtx;chantLevelCtx=null;if(c.close)c.close().catch(function(){})}catch(e){}chantLevelCtx=null}
+  chantLevelAnalyser=null;
+}
+function chantStartMicLevelCheck(){
+  chantStopMicLevelCheck();
+  chantLevelWanted=true;
+  if(chantLevelTestFn){chantLevelTimer=setInterval(chantMicLevelTick,CHANT_LEVEL_TICK_MS);return} /* lab: injected levels, no hardware */
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return;
+  var AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return; /* no analyser available — the no-speech layer still covers it */
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+    if(!chantListening||!chantLevelWanted){try{stream.getTracks().forEach(function(t){t.stop()})}catch(e){}return}
+    try{
+      var ctx=new AC();
+      chantLevelStream=stream;chantLevelCtx=ctx;
+      var src=ctx.createMediaStreamSource(stream);
+      chantLevelAnalyser=ctx.createAnalyser();chantLevelAnalyser.fftSize=2048;
+      src.connect(chantLevelAnalyser);
+      if(ctx.state==="suspended"&&ctx.resume)ctx.resume().catch(function(){});
+      chantLevelTimer=setInterval(chantMicLevelTick,CHANT_LEVEL_TICK_MS);
+    }catch(e){chantStopMicLevelCheck()}
+  }).catch(function(){/* mic busy or denied — the recogniser's own errors still surface */});
+}
 function teardownRecognition(){
   /* Detach ALL handlers first, then stop: a stopped recogniser must
      never fire onend/onresult into a new session. */
@@ -2832,14 +2926,21 @@ function teardownRecognition(){
     recognition=null;
   }
 }
+/* The watchdog callback, named so the lab harness can fire it
+   directly (chantWatchdogFired in __chantTest) instead of waiting
+   out the real 8 s timer. Sets the sticky flag so a recogniser
+   restart cannot overwrite the message with "Listening…". */
+function chantWatchdogFired(){
+  chantNoResultTimer=0;
+  if(chantListening&&!chantHeardAny){
+    chantNoResultShown=true;
+    chantSay("🎙 Listening… no words heard yet — speak clearly into the mic, or check mic permission for this site.");
+    chantCheckNoSpeech(); /* a long silent stretch escalates to can't-hear */
+  }
+}
 function armChantWatchdog(){
   clearChantWatchdog();
-  chantNoResultTimer=setTimeout(function(){
-    chantNoResultTimer=0;
-    if(chantListening&&!chantHeardAny){
-      chantSay("🎙 Listening… no words heard yet — speak clearly into the mic, or check mic permission for this site.");
-    }
-  },8000);
+  chantNoResultTimer=setTimeout(chantWatchdogFired,8000);
 }
 function clearChantWatchdog(){if(chantNoResultTimer){clearTimeout(chantNoResultTimer);chantNoResultTimer=0}}
 function startMic(){
@@ -2903,6 +3004,9 @@ function startRecognition(SR,fresh){
          and say so visibly instead of going quiet. */
       try{
       chantHeardAny=true;clearChantWatchdog();
+      chantNoSpeechCount=0;chantNoSpeechSince=0; /* a result resets the dry stretch */
+      chantStopMicLevelCheck(); /* speech is recognised — the mic hears fine */
+      if(chantNoSpeechShown||chantNoResultShown){chantClearHearingWarnings();chantSay(chantListeningLine())}
       markHearing();
       var interim="";
       for(var i=ev.resultIndex;i<ev.results.length;i++){
@@ -2931,10 +3035,22 @@ function startRecognition(SR,fresh){
           chantSay("Voice listening is not available from the Home Screen app on this iPhone. Open this page in Safari to chant along.");
         else chantSay("Microphone blocked — allow mic permission for this site, then tap the mic again.");
       }else if(ev.error==="network"){
+        chantClearHearingWarnings();
         chantSay("Listening needs the internet — your voice is recognised by Google's servers. Check the connection and tap the mic again.");
       }else if(ev.error==="audio-capture"){
+        chantClearHearingWarnings();
         chantSay("Could not use the microphone — another app may be using it. Close it and tap the mic again.");
-      }else if(ev.error!=="no-speech"&&ev.error!=="aborted"){
+      }else if(ev.error==="no-speech"){
+        /* Counted, never swallowed silently any more (Dec 24): the
+           recogniser hears no speech, fires no-speech, onend
+           restarts it, and the loop repeated forever with an empty
+           Heard line. Counted across restarts; the escalation in
+           chantCheckNoSpeech says so plainly. */
+        chantNoSpeechCount++;
+        if(!chantNoSpeechSince)chantNoSpeechSince=flowNow();
+        chantCheckNoSpeech();
+      }else if(ev.error!=="aborted"){
+        chantClearHearingWarnings();
         chantSay("🎙 Listening hiccup — still trying. Keep chanting, or tap your verse to resync.");
       }
     };
@@ -2975,14 +3091,21 @@ function startRecognition(SR,fresh){
       updateHeardBar(); /* restart: keep the bar state for the current match */
     }
     chantListening=true;chantHeardAny=false;
+    if(!chantNoSpeechSince)chantNoSpeechSince=flowNow(); /* the dry stretch starts when listening starts; a result resets it */
     if(!chantHeardAny)armChantWatchdog();
     $("micBtn").classList.add("listening");
     $("chantLine").classList.add("listening");
     paintLiveRow(); /* mic is on: the Share live button appears */
     if(isMobile())setChrome(true,false);
-    chantSay("🎙 Listening… chant from "+VERSES[idx].type+". Slow and clear works best.");
+    /* A sticky can't-hear / no-result warning survives restarts:
+       never overwrite it with "Listening…". It clears only on a
+       result, a tap-to-resync, or stop. */
+    if(!chantNoSpeechShown&&!chantNoResultShown)chantSay(chantListeningLine());
+    if(fresh!==false)chantStartMicLevelCheck(); /* fast 1–2 s silence check, fresh starts only */
   }catch(e){
     chantListening=false;
+    chantStopMicLevelCheck();
+    chantClearHearingWarnings();
     chantSay("Mic didn't start — tap Chant Along again. If it keeps failing, check mic permission for this site and try again.");
   }
 }
@@ -3365,7 +3488,7 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg};
+window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
 KAND_CACHE[4]=VERSES;
 loadState();
 buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();measureChrome();

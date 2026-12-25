@@ -392,7 +392,22 @@ Kebab-case, no spaces, dated versions `YYYY-MM-DD`. Kand data:
   searches the whole Kand and a strong match behind the page
   relocates it; ~8 s of heard-but-unmatched words shows a plain
   "can't match — check the Kand or tap to resync" message. Lab:
-  jsdom harness 32/32 (see `docs/CHANT-TEST.md` §11).
+  jsdom harness 40/40 (see `docs/CHANT-TEST.md` §11–§12).
+- **Dec 24, 2026 — can't-hear warnings (silent-loop fix).** Playing
+  audio from the phone's own speaker left the Heard line empty while
+  the chant line kept saying "Listening…": the recogniser's
+  `no-speech` error was swallowed silently and `onend` restarted it
+  into the same loop forever, and every restart overwrote the
+  8-second no-result warning with "Listening…". Now a fast mic-level
+  check (near-zero input for ~1.5 s) says within ~2 s that the app
+  can't hear any speech — speaker playback is cancelled out of the
+  phone's own mic — and no-speech errors are counted across
+  restarts (3 in a row, or 20 s with zero results, escalates the
+  same message); both warnings survive restarts and clear only on a
+  result, a tap-to-resync, or stop; a last-verse start says to tap
+  the verse being chanted. The "Back to \<verse\>" pill is unchanged
+  on purpose. Lab: jsdom harness 40/40 (see `docs/CHANT-TEST.md`
+  §12).
 - **Dec 16, 2026 — READMEs refreshed** to the Dec 12 state: all-Kand
   counts and features, stale Sundar-only wording removed, Uttar
   "PART 1 ONLY" note cleaned up (the file has been merged complete
