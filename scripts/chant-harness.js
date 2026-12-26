@@ -19,6 +19,12 @@
    before any cache read, offline fallback still stored; C5 runs
    scripts/sw-check.js, the node-level behavioural check of the
    real sw.js with stubbed Cache Storage / fetch).
+   + 5 cross-Kand tests X0–X4 (Dec 26: the matcher only searched the
+   Kand on screen — Sandeep chanted Kishkindha Chaupai 1 from
+   Sundarkand Chaupai 59 and nothing matched; X0 proves the
+   background preload warms all 7 Kands, X1/X2 jump across Kands
+   both ways, X3 blocks 2/3-word jumps, X4 proves the pace flow
+   engages on the new Kand after a cross-Kand lock).
    Run: cd scripts && npm install jsdom && node chant-harness.js
    Loads index.html in jsdom, drives window.__chantTest directly — no
    microphone, no browser. Fake clock: the harness sets the flow time
@@ -59,6 +65,7 @@ function normalizeKand(file) {
   }).filter(Boolean);
 }
 const BAL = normalizeKand(path.join(DIR, "kands/bal-kand.json"));
+const KISH = normalizeKand(path.join(DIR, "kands/kishkindha-kand.json"));
 
 /* opts: {url} to load a different URL (e.g. a stale ?live= link),
    {liveApi} a function (code) => the JSON the /api/live/* GET
@@ -985,6 +992,113 @@ async function main() {
     const { execFileSync } = require("child_process");
     const out = execFileSync("node", [path.join(DIR, "scripts", "sw-check.js")], { encoding: "utf8" });
     assert(/8\/8 passed/.test(out), "sw-check.js must pass 8/8, got: " + out.trim().split("\n").pop());
+  });
+
+  console.log("== Cross-Kand matching (Dec 26): the matcher only searched the Kand on screen ==");
+  /* Sandeep's live case, Dec 26: parked in Sundarkand Chaupai 59,
+     he chanted Kishkindha Chaupai 1 ("को तुम्ह स्यामल गौर सरीरा…")
+     — the Heard bar showed the words, but nothing matched, because
+     every search only ever looked inside Sundarkand. The fix scans
+     the other loaded Kands (via the precomputed word index) when the
+     local search finds nothing strong, and jumps on a 4-word run.
+     Feed a verse the way the recogniser delivers it: growing
+     interims, then the final — never one batched final (a single
+     clean full-verse final can fuzzy-3-run in the wrong Kand first;
+     in production the interims arrive first and the cross jump fires
+     on one of them — see X1). */
+  function feedGrowing(CT, text, baseMs, stepMs) {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    const buf0 = CT.chantFinal || "";
+    for (let k = 2; k <= words.length; k += 2) {
+      CT.flowSetTime(baseMs);
+      CT.matchHeard(capBuf((buf0 ? buf0 + " " : "") + words.slice(0, k).join(" "), 22), false);
+    }
+    const buf = capBuf((buf0 ? buf0 + " " : "") + words.join(" "), 22);
+    CT.chantFinal = buf;
+    CT.flowSetTime(baseMs + stepMs);
+    CT.flowNoteFinal(words.length, baseMs + stepMs);
+    CT.matchHeard(buf, true);
+  }
+
+  await test("X0 preload warms all 7 Kands in the background", async () => {
+    const { CT } = newPage();
+    assert(CT.kandIndexed(4), "Sundarkand must be indexed at startup");
+    assert(!CT.kandIndexed(3), "Kishkindha must not be indexed before preload");
+    await CT.preloadAllKands();
+    for (let k = 0; k < 7; k++) assert(CT.kandIndexed(k), "Kand " + k + " must be indexed after preload");
+    const x = CT.crossKandBest(CT.normWords(KISH[7].awadhi), 4);
+    assert(x.kand === 3 && x.best === 7 && x.run >= 4,
+      "cross scan must find KK-008 after preload, got " + JSON.stringify(x));
+  });
+
+  await test("X1 chanting Kishkindha Chaupai 1 from Sundarkand Chaupai 59 jumps to Kishkindha", async () => {
+    const { CT, document } = newPage();
+    await CT.cacheKand(3); // warm Kishkindha quietly (disk fetch) — the preload path, no Kand switch, so CT.VERSES stays Sundarkand
+    assert(CT.kandIndexed(3), "Kishkindha index must be built after cacheKand");
+    chantAt(CT, 4, CT.VERSES, 58, T0); // parked at Sundarkand Chaupai 59, Sandeep's live case
+    const t0 = Date.now();
+    feedGrowing(CT, KISH[7].awadhi, T0 + 500, 2000);
+    console.log("    (X1 cross-Kand jump took " + (Date.now() - t0) + " ms in the lab)");
+    assert(CT.currentKand === 3, "must leave Sundarkand, kand=" + CT.currentKand);
+    assert(CT.idx === 7, "must land on Kishkindha Chaupai 1 (idx 7), idx=" + CT.idx);
+    assert(CT.chantWordConfirmed > 0, "words must light on the lock");
+    assert(/following you/.test(lineOf(document)), "chant line must say following you: " + lineOf(document));
+  });
+
+  await test("X2 chanting Sundarkand words from Kishkindha jumps back", async () => {
+    const { CT, document } = newPage();
+    const sk99 = headWords(CT, 98, 8); // Sundarkand words, captured before switching Kands
+    chantAt(CT, 3, KISH, 7, T0); // parked on Kishkindha Chaupai 1
+    feed(CT, sk99, true, T0 + 500);
+    assert(CT.currentKand === 4, "must jump back to Sundarkand, kand=" + CT.currentKand);
+    assert(CT.idx === 98, "must land on SK-099, idx=" + CT.idx);
+    assert(/following you/.test(lineOf(document)), "chant line must say following you: " + lineOf(document));
+  });
+
+  await test("X3 a 2-word garbled guess must NOT jump Kands (and neither does a 3-word run)", async () => {
+    const { CT } = newPage();
+    await CT.cacheKand(3); // warm Kishkindha quietly — no Kand switch, so CT.VERSES stays Sundarkand
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    feed(CT, "स्यामल गौर", false, T0 + 500); // 2-word interim
+    assert(CT.currentKand === 4, "2-word interim must not jump Kands, kand=" + CT.currentKand);
+    feed(CT, "स्यामल गौर", true, T0 + 1000); // 2-word final
+    assert(CT.currentKand === 4, "2-word final must not jump Kands, kand=" + CT.currentKand);
+    feed(CT, "स्यामल गौर सरीरा", true, T0 + 1500); // 3-word final — still below the certain tier
+    assert(CT.currentKand === 4, "3-word run must not jump Kands either, kand=" + CT.currentKand);
+  });
+
+  await test("X4 cross-Kand lock engages the pace flow on the new Kand", async () => {
+    const { CT, document } = newPage();
+    await CT.cacheKand(3); // warm Kishkindha quietly — no Kand switch, so CT.VERSES stays Sundarkand
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0); // lock SK-059: flowLocks=1, flow not active yet
+    assert(CT.flowLocks === 1, "one lock so far, flowLocks=" + CT.flowLocks);
+    assert(CT.flowActive === false, "flow must not start after 1 lock");
+    // Cross-Kand jump + lock on Kishkindha Chaupai 1 (head-8 as one
+    // final: lab probe — max local Sundarkand run on it is 2, so the
+    // cross scan fires and KK-008 scores 8).
+    const kk7head = CT.normWords(KISH[7].awadhi).slice(0, 8).join(" ");
+    feed(CT, kk7head, true, T0 + 4000);
+    assert(CT.currentKand === 3, "must jump to Kishkindha, kand=" + CT.currentKand);
+    assert(CT.idx === 7, "must lock KK-008, idx=" + CT.idx);
+    assert(CT.flowLocks === 1, "jump lock is the first of the fresh run, flowLocks=" + CT.flowLocks);
+    assert(CT.flowActive === false, "flow needs one more lock after the jump");
+    assert(CT.flowPace > 0, "pace must carry across the switch, flowPace=" + CT.flowPace);
+    approx(CT.flowPace, 2, 0.05, "carried pace should be ~2 wps");
+    assert(CT.flowFrozen === false, "flow must not be frozen after the jump");
+    // Second lock on the new Kand: the flow must engage there.
+    const kk8head = CT.normWords(KISH[8].awadhi).slice(0, 8).join(" ");
+    feed(CT, kk8head, true, T0 + 8000);
+    assert(CT.currentKand === 3, "still on Kishkindha, kand=" + CT.currentKand);
+    assert(CT.idx === 8, "must lock the next Kishkindha verse, idx=" + CT.idx);
+    assert(CT.flowActive === true, "flow must be active after the second lock on the new Kand");
+    assert(CT.flowPace > 0, "pace must be measured on the new Kand");
+    assert(CT.flowLastVerified === 8, "flow must verify the new verse, flowLastVerified=" + CT.flowLastVerified);
+    assert(CT.flowFrozen === false, "flow must not be frozen");
+    tick(CT, T0 + 9000);
+    const lit = litCounts(document);
+    assert(lit.tent > 0, "clock must light words on the new verse, lit=" + JSON.stringify(lit));
+    assert(CT.idx === 8, "clock must not move the verse yet, idx=" + CT.idx);
   });
 
   const failed = results.filter((r) => !r.ok);
