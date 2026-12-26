@@ -1390,6 +1390,7 @@ function applyKandData(i,list,targetIdx){
   hideToast();
   toast("✓ Loaded "+KANDS[i]+" ("+list.length+" verses).");
   currentKand=i;VERSES=list;
+  buildKandIndex(i,list); /* cross-Kand scan (Dec 26): keep this Kand's word index warm */
   idx=(typeof targetIdx==="number"&&targetIdx>=0&&targetIdx<VERSES.length)?targetIdx:0;
   updateJumpScope();
   SEQ_COUNT_CACHE={}; /* rarity counts are per-Kand; a Kand switch invalidates them */
@@ -1404,7 +1405,7 @@ function applyKandData(i,list,targetIdx){
        reset the chant state to the new Kand's verse list so the
        2/3/4-word sequence matching, karaoke highlight and follow
        start fresh here; recognition keeps listening on the new Kand. */
-    flowReset(); /* pace flow: pace and verified verse are Kand-specific — a switch re-measures from scratch */
+    flowResetKand(); /* pace flow (Dec 26): the verified verse and the clock anchor reset, but the pace carries — it is the chanter's speed, not the Kand's; wiping it stalled the flow for two more locks after every Kand change */
     chantWordConfirmed=0;chantWordTentative=0;chantWordVerse=0;
     chantLiveTentative=false;chantTentativeFrom=idx;chantFinal="";
     chantLastScore=0;chantLastHeard="";chantConfident=false;
@@ -1444,6 +1445,38 @@ function pickKand(i,targetIdx){
     toast(KANDS[i]+" data ("+url+") is not added yet — pick another Kand that is ready.");
     return false;
   });
+}
+/* Quiet background load of one Kand's data (Dec 26, 2026): no toast,
+   no switch — fills KAND_CACHE + the word index so the cross-Kand
+   scan can find it. A failure is silent; the scan just skips that
+   Kand. Same normalisation as pickKand. */
+function cacheKand(i){
+  if(KAND_CACHE[i]&&KAND_CACHE[i].length){buildKandIndex(i,KAND_CACHE[i]);return Promise.resolve(true)}
+  var url=KAND_DATA_URLS[i];
+  if(!url||typeof fetch!=="function"||!/^https?:$/.test(location.protocol))return Promise.resolve(false);
+  return fetch(url).then(function(res){
+    if(!res.ok)throw new Error("HTTP "+res.status);
+    return res.json();
+  }).then(function(data){
+    var arr=Array.isArray(data)?data:(data&&Array.isArray(data.verses)?data.verses:[]);
+    var norm=arr.map(normalizeVerse).filter(Boolean);
+    if(!norm.length)throw new Error("Empty dataset");
+    KAND_CACHE[i]=norm;buildKandIndex(i,norm);
+    return true;
+  }).catch(function(){return false});
+}
+var kandPreloadStarted=false;
+function preloadAllKands(){
+  /* Background preload of every Kand (Dec 26, 2026): the cross-Kand
+     scan can only find verses whose data is already loaded, so
+     Chant Along warms all 7 Kands when the mic starts — ~8 MB of
+     JSON from the same origin, silent, fire-and-forget, once per
+     page load. */
+  if(kandPreloadStarted)return Promise.resolve(false);
+  kandPreloadStarted=true;
+  var jobs=[];
+  for(var i=0;i<KANDS.length;i++)jobs.push(cacheKand(i));
+  return Promise.all(jobs).then(function(){return true});
 }
 function toggleSave(i){
   var k=saveKey(currentKand,i);
@@ -1897,7 +1930,14 @@ var STOP_PHON={};STOPWORDS.forEach(function(w){STOP_PHON[phonNorm(w)]=true});
 function isStopWord(w){return !!STOP_PHON[phonNorm(w)]}
 function contentWords(ws){return ws.filter(function(w){return !isStopWord(w)})}
 function seqRunDetail(heard,verseWords){
-  var h=dedupeConsecutive(contentWords(heard)),v=contentWords(verseWords);
+  return seqRunDetailWords(dedupeConsecutive(contentWords(heard)),contentWords(verseWords));
+}
+/* Same sequence rule, on precomputed content-word arrays (Dec 26,
+   2026): the cross-Kand scan runs this over indexed verses instead
+   of re-deriving content words per verse per scan. h and v are raw
+   (un-normalised) content words, exactly as seqRunDetail passes
+   them to wordSim — same matches, same runs. */
+function seqRunDetailWords(h,v){
   if(h.length<2||v.length<2)return {run:0,words:[]};
   var bestRun=0,bestWords=[];
   for(var s=0;s<v.length;s++){
@@ -1959,6 +1999,90 @@ function probLabel(run,count){
   if(count===2)return run+"-word sequence · in 2 of "+total+" verses · likely — next word settles it";
   if(count===3)return run+"-word sequence · in 3 of "+total+" verses · maybe — next word settles it";
   return run+"-word sequence · in "+count+" of "+total+" verses · uncertain — keep chanting";
+}
+/* --- Cross-Kand word index (Dec 26, 2026) ---
+   The matcher above only ever searches the Kand on screen. Sandeep
+   chanted Kishkindha Chaupai 1 while parked in Sundarkand Chaupai 59
+   — the Heard bar showed the words, but nothing matched, because
+   Kishkindha was never searched. The cross-Kand scan below needs
+   every Kand's verses searchable without sweeping all 6,173 verses
+   on every recogniser result, so each Kand gets a precomputed index
+   when its data loads: per-verse content words (the matcher input)
+   plus an inverted map from phon-normalised word to the verses
+   holding it. The scan then only runs the sequence rule over verses
+   sharing >=2 heard words with the buffer — a handful of candidates,
+   not the whole book. */
+var KAND_WORDS={}; /* kandIdx -> per-verse raw content-word arrays */
+var KAND_WORDIDX={}; /* kandIdx -> phon word -> [verseIdx...] (deduped per verse) */
+function buildKandIndex(k,list){
+  if(!list||!list.length||KAND_WORDS[k])return;
+  var words=[],widx={};
+  for(var vi=0;vi<list.length;vi++){
+    var cw=contentWords(normWords(list[vi].awadhi));
+    words.push(cw);
+    var seen={};
+    for(var wi=0;wi<cw.length;wi++){
+      var pw=phonNorm(cw[wi]);
+      if(seen[pw])continue;seen[pw]=true;
+      (widx[pw]=widx[pw]||[]).push(vi);
+    }
+  }
+  KAND_WORDS[k]=words;KAND_WORDIDX[k]=widx;
+}
+/* Best sequence run over the OTHER loaded Kands (never the one on
+   screen — that is the local scan's job). Ranked like globalBest:
+   longest run, then RARITY (fewest verses in the whole book holding
+   the sequence — seqCountAllKands), then earliest Kand/verse, so the
+   pick is deterministic. minRun is 4 in practice: a cross-Kand jump
+   needs the certain tier, exactly like the unconfirmed rule — a
+   2-word garbled guess must NEVER jump Kands (Dec 12 lesson: a
+   3-word garbled guess once jumped 683 verses). */
+function crossKandBest(heard,minRun){
+  var h=dedupeConsecutive(contentWords(heard));
+  if(h.length<2)return {kand:-1,best:-1,run:0,words:null};
+  var hPhon=h.map(phonNorm);
+  var cand={}; /* "k:vi" -> {k,vi,hits,seen} */
+  for(var k=0;k<KANDS.length;k++){
+    if(k===currentKand)continue;
+    var widx=KAND_WORDIDX[k];if(!widx)continue;
+    for(var wi=0;wi<hPhon.length;wi++){
+      var list=widx[hPhon[wi]];if(!list)continue;
+      for(var li=0;li<list.length;li++){
+        var key=k+":"+list[li];
+        var c=cand[key];
+        if(!c)c=cand[key]={k:k,vi:list[li],hits:0,seen:{}};
+        if(!c.seen[wi]){c.seen[wi]=true;c.hits++}
+      }
+    }
+  }
+  var bestK=-1,bestV=-1,bestR=0,bestW=null,bestC=1e9;
+  var keys=Object.keys(cand);
+  for(var ci=0;ci<keys.length;ci++){
+    var c=cand[keys[ci]];
+    if(c.hits<2)continue; /* cheap pre-filter: a 4-run needs >=4 heard words in the verse; the run below decides */
+    var d=seqRunDetailWords(h,KAND_WORDS[c.k][c.vi]);
+    if(d.run<minRun)continue;
+    var cnt=seqCountAllKands(d.words);
+    if(d.run>bestR||(d.run===bestR&&(cnt<bestC||(cnt===bestC&&(c.k<bestK||(c.k===bestK&&c.vi<bestV)))))){bestR=d.run;bestK=c.k;bestV=c.vi;bestW=d.words;bestC=cnt}
+  }
+  return {kand:bestK,best:bestV,run:bestR,words:bestW};
+}
+/* How many verses in the whole book (every indexed Kand) contain
+   these phon-normalised content words in order, same gap rule as
+   the matcher? Candidates are the verses holding the first word
+   (via the index); the count itself is uncached — the indexed set
+   grows as Kands preload, so a cached count would go stale. */
+function seqCountAllKands(words){
+  if(!words||words.length<2)return 1e9;
+  var first=words[0],n=0;
+  for(var k=0;k<KANDS.length;k++){
+    var widx=KAND_WORDIDX[k];if(!widx)continue;
+    var list=widx[first];if(!list)continue;
+    for(var li=0;li<list.length;li++){
+      if(seqRunDetailWords(words,KAND_WORDS[k][list[li]]).run>=words.length)n++;
+    }
+  }
+  return n;
 }
 var chantWordConfirmed=0,chantWordTentative=0,chantWordVerse=0;
 function clearWordSpans(node){
@@ -2268,9 +2392,12 @@ function matchHeard(text,isFinal){
   if((coldStart||best<0||bestSeq<=2)&&heardContent>=3){
     var g=globalBest(heard,3);
     if(g.best>=0){
-      /* No forward match at all: jump the whole book on a global
-         run — but when unconfirmed demand a 4-run, since a 3-run on
-         garbled opening words (clip 3) jumped 683 verses away. */
+      /* No forward match at all: jump within this Kand on a global
+         run — the scan covers the current Kand only, never the whole
+         book; a jump to another Kand needs the cross-Kand scan
+         below, which always demands a 4-run. When unconfirmed
+         demand a 4-run here too, since a 3-run on garbled opening
+         words (clip 3) jumped 683 verses away. */
       if(best<0){if(!unconfirmed||g.run>=4){best=g.best;bestSeq=g.run;bestSeqWords=g.words}}
       else if(coldStart&&g.run>=4&&g.run>=bestSeq){best=g.best;bestSeq=g.run;bestSeqWords=g.words}
       else if(g.run>=4&&bestSeq<=2){best=g.best;bestSeq=g.run;bestSeqWords=g.words}
@@ -2298,6 +2425,34 @@ function matchHeard(text,isFinal){
        runs >= best) still wins when the heard words genuinely match
        the locked verse at least as well. */
     best=idx;bestSeq=curRun.run;
+  }
+  /* Cross-Kand scan (Dec 26, 2026): every search above only ever
+     looks inside the Kand on screen — Sandeep chanted Kishkindha
+     Chaupai 1 while parked in Sundarkand Chaupai 59, the Heard bar
+     showed the words, and nothing matched because Kishkindha was
+     never searched. Same gating as the whole-Kand scan: cold start,
+     no forward match, or a weak 2-word tentative — a strong local
+     match (3+) still wins without scanning elsewhere, so fast
+     chanting stays cheap. A jump needs the certain tier (4+).
+     The switch is synchronous when the target Kand is already
+     loaded (background preload at mic start); if it is still
+     loading, kick off a quiet load and stay put — the next result
+     finds it cached and jumps then. The Heard bar is untouched
+     (it shows raw recogniser text by design). After the switch
+     best===idx, so the confirming branch below runs on the new
+     Kand's verse and the pace flow verifies the lock there. */
+  if(!repeatBack&&(coldStart||best<0||bestSeq<=2)&&heardContent>=3){
+    var x=crossKandBest(heard,4);
+    if(x.best>=0){
+      if(KAND_CACHE[x.kand]&&KAND_CACHE[x.kand].length){
+        var savedFinal=chantFinal;
+        applyKandData(x.kand,KAND_CACHE[x.kand],x.best);
+        chantFinal=savedFinal; /* the utterance continues in the new Kand; the confirming branch below re-consumes it on a final */
+        best=x.best;bestSeq=x.run;bestSeqWords=x.words;
+      }else{
+        cacheKand(x.kand); /* target still loading — jump on the next result, once it is cached */
+      }
+    }
   }
   if(best<0){
     /* No 2-word sequence anywhere in the forward window: show what
@@ -2574,11 +2729,29 @@ function flowStop(){
   if(flowTimer){clearInterval(flowTimer);flowTimer=0}
 }
 function flowReset(){
-  /* Full reset: mic stopped, Kand switched, or tap-to-resync. A new
-     chanting run re-measures its pace from scratch. */
+  /* Full reset: mic stopped or tap-to-resync. A new chanting run
+     re-measures its pace from scratch. (A Kand switch uses
+     flowResetKand below — it keeps the pace.) */
   flowStop();
   flowPace=0;flowLocks=0;flowLastVerified=-1;flowLastResultAt=0;flowHeardSamples=[];
   flowVerseStart=0;flowVerseIdx=-1;flowVerseTotal=0;flowDisagreements=0;flowDisabled=false;
+}
+function flowResetKand(){
+  /* Kand switch (Dec 26, 2026): the verified verse, the clock
+     anchor and the lock count are Kand-specific — they reset. The
+     PACE is not: it is the chanter's speed, measured from the
+     recogniser's final-result word stream, so it and its samples
+     carry across the switch (and so does the last-result time —
+     the recogniser just delivered a result; this is no silence).
+     Wiping the pace here used to stall the flow for two more locks
+     after every Kand change and re-measure from zero; with the pace
+     carried, the jump lock counts as the first of the fresh run and
+     the next lock re-engages the flow — exactly like the same-Kand
+     jump path in flowVerify, which never wipes the pace. */
+  flowStop();
+  flowLocks=0;flowLastVerified=-1;flowVerseStart=0;flowVerseIdx=-1;flowVerseTotal=0;
+  flowDisagreements=0;flowDisabled=false;
+  /* flowPace, flowHeardSamples and flowLastResultAt carry over. */
 }
 function flowRecordLock(now){
   /* A final lock (final result, 3+ word sequence, advancing or
@@ -3051,6 +3224,7 @@ function startMic(){
   var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){chantSay(chantUnsupportedMsg());return}
   if(!navigator.onLine){chantSay("You appear to be offline — listening needs the internet (your voice is recognised by Google's servers). Reconnect and tap the mic again.");return}
+  preloadAllKands(); /* warm all 7 Kands in the background, so the cross-Kand scan can find a verse in any Kand */
   /* Mic/speech permission is asked ONCE up front, on the first mic tap.
      iPhone shows a couple of approval pop-ups the first time — that is
      expected iOS behaviour; approve once and it will not ask again.
@@ -3592,8 +3766,9 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveViewerMissing:liveViewerMissing,liveViewerEnded:liveViewerEnded,liveViewerNotSetup:liveViewerNotSetup,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
+window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,crossKandBest:crossKandBest,preloadAllKands:preloadAllKands,cacheKand:cacheKand,flowResetKand:flowResetKand,kandIndexed:function(k){return !!KAND_WORDS[k]},chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveViewerMissing:liveViewerMissing,liveViewerEnded:liveViewerEnded,liveViewerNotSetup:liveViewerNotSetup,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
 KAND_CACHE[4]=VERSES;
+buildKandIndex(4,VERSES); /* cross-Kand scan (Dec 26): the built-in Kand is indexed from the start */
 loadState();
 buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();measureChrome();
 if(idx>0)setTimeout(scrollActive,120);
