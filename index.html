@@ -840,7 +840,7 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
 </div>
 <div class="jump-sheet" id="jumpSheet" role="dialog" aria-label="Jump to verse or search" hidden>
   <div class="jump-top">
-    <input type="search" id="jumpInput" placeholder="Search in Sundar Kand — Doha # or words…" aria-label="Search verses in the current Kand">
+    <input type="search" id="jumpInput" placeholder="Search all 7 Kands — Doha # or words…" aria-label="Search verses in all 7 Kands">
     <button type="button" class="save-close" id="jumpCloseBtn" aria-label="Close">✕</button>
   </div>
   <div class="jump-scope" id="jumpScope"></div>
@@ -3687,13 +3687,17 @@ function buildJumpChips(){
     c.appendChild(b);
   });
 }
-/* --- Search scoping (Dec 12) ---
-   Search is scoped to the CURRENT Kand only: "Doha 10" exists in
-   every Kand, so a search must never silently mix Kands. The UI says
-   so (placeholder + scope header) and every result carries its Kand
-   name. Typing a Kand name in the search ("Bal Kand Doha 10",
-   "Ayodhya 10", "Sundar 5") switches to that Kand and searches
-   there; the rest of the query after the Kand name is the search. */
+/* --- Search scoping (Dec 12, all-Kands Dec 28) ---
+   Typed search now covers ALL 7 Kands (6,173 verses), like chant
+   matching since Dec 26 — Sandeep decided Dec 28 the jump box
+   should search all Kands too. "Doha 10" exists in every Kand, so
+   every result carries its Kand name and a tap jumps to that Kand
+   and verse. Typing a Kand name in the search ("Bal Kand Doha 10",
+   "Ayodhya 10", "Sundar 5") scopes the search to that Kand only;
+   the rest of the query after the Kand name is the search. A search
+   only finds verses whose Kand data is already loaded — opening the
+   sheet warms all Kands in the background and the list re-renders
+   when the rest arrive. */
 var KAND_ALIASES=[["bal","Bal Kand"],["ayodhya","Ayodhya Kand"],["aranya","Aranya Kand"],["kishkindha","Kishkindha Kand"],["kiskindha","Kishkindha Kand"],["sundar","Sundar Kand"],["sundarkand","Sundar Kand"],["lanka","Lanka Kand"],["uttar","Uttar Kand"]];
 function parseKandPrefix(q){
   var s=(q||"").trim().toLowerCase();
@@ -3709,46 +3713,121 @@ function parseKandPrefix(q){
   }
   return null;
 }
+/* Search the loaded Kands for a query. Returns [{kand, verse}] in
+   Kand order, then verse order. scopeKand (>=0) restricts to one
+   Kand (a Kand-name prefix); otherwise every loaded Kand is
+   searched. Cheap on a phone: plain substring scans over the loaded
+   verse lists — ~6,173 short texts, a few ms per keystroke — and
+   collection stops at 200 hits (the sheet shows 40). */
+function searchAllKands(q,scopeKand){
+  var s=(q||"").trim().toLowerCase();
+  if(!s)return [];
+  var numOnly=/^\d+$/.test(s);
+  var hits=[];
+  for(var k=0;k<KANDS.length;k++){
+    if(typeof scopeKand==="number"&&scopeKand>=0&&k!==scopeKand)continue;
+    var list=(k===currentKand)?VERSES:KAND_CACHE[k];
+    if(!list||!list.length)continue;
+    for(var i=0;i<list.length;i++){
+      var v=list[i];
+      if(numOnly){
+        if(v.type.replace(/\D/g,"")===s)hits.push({kand:k,verse:i});
+      }else if(v.type.toLowerCase().indexOf(s)!==-1||v.awadhi.toLowerCase().indexOf(s)!==-1||
+        v.hi.toLowerCase().indexOf(s)!==-1||(v.en&&v.en.toLowerCase().indexOf(s)!==-1)||
+        v.translit.toLowerCase().indexOf(s)!==-1){
+        hits.push({kand:k,verse:i});
+      }
+      if(hits.length>=200)break;
+    }
+    if(hits.length>=200)break;
+  }
+  return hits;
+}
+function allKandsLoaded(){
+  for(var k=0;k<KANDS.length;k++){
+    var list=(k===currentKand)?VERSES:KAND_CACHE[k];
+    if(!list||!list.length)return false;
+  }
+  return true;
+}
+var jumpWarmPromise=null; /* one shared all-Kands warm-up for the jump sheet */
+function warmAllKandsForSearch(){
+  if(jumpWarmPromise)return jumpWarmPromise;
+  var jobs=[];
+  for(var k=0;k<KANDS.length;k++)jobs.push(cacheKand(k));
+  jumpWarmPromise=Promise.all(jobs).then(function(){return true});
+  return jumpWarmPromise;
+}
 function updateJumpScope(){
   var inp=$("jumpInput"),sc=$("jumpScope");
-  if(inp)inp.placeholder="Search in "+KANDS[currentKand]+" — Doha # or words…";
-  if(sc)sc.textContent="Search in "+KANDS[currentKand]+" only";
+  if(inp)inp.placeholder="Search all 7 Kands — Doha # or words…";
+  if(sc)sc.textContent="Search all 7 Kands";
+}
+/* A tap on a search hit. Same-Kand: jumpTo, as before (in Chant
+   Along that is a tap-to-resync). Cross-Kand: switch the way chant
+   matching does — pickKand → applyKandData, which carries the pace
+   flow (flowResetKand) instead of wiping it — so in Chant Along the
+   tap lands and chanting resumes from there with the pace intact;
+   in Listen the verse then starts playing via jumpTo. */
+function jumpSearchHit(k,vi){
+  closeJumpSheet();
+  if(currentTab!=="listen")switchTab("listen");
+  if(k!==currentKand){
+    pickKand(k,vi).then(function(ok){if(ok&&!chantMode)jumpTo(vi)});
+  }else jumpTo(vi);
+}
+function renderJumpHits(hits){
+  var list=$("jumpList");if(!list)return;
+  hits.forEach(function(h){
+    var kList=(h.kand===currentKand)?VERSES:KAND_CACHE[h.kand];
+    var v=kList&&kList[h.verse];
+    if(!v)return;
+    var b=document.createElement("button");
+    b.type="button";b.className="saved-row";
+    b.innerHTML="<b>"+KANDS[h.kand]+" · "+v.type+((h.kand===currentKand&&h.verse===idx)?" · ● Now":"")+"</b><p>"+v.awadhi.slice(0,110)+(v.awadhi.length>110?"…":"")+"</p>";
+    b.addEventListener("click",function(){jumpSearchHit(h.kand,h.verse)});
+    list.appendChild(b);
+  });
 }
 function renderJumpList(q){
   var list=$("jumpList");if(!list)return;list.innerHTML="";
   var raw=(q||"").trim();
-  /* Kand-prefixed query: switch Kands first, then search there. */
+  /* A Kand-name prefix scopes the search to that Kand; otherwise
+     every loaded Kand is searched. */
   var pref=parseKandPrefix(raw);
-  if(pref&&pref.kand>=0&&pref.kand!==currentKand){
-    list.innerHTML='<div class="empty">Switching to '+KANDS[pref.kand]+'…</div>';
-    pickKand(pref.kand).then(function(ok){if(ok)renderJumpList(pref.rest)});
+  var scopeKand=(pref&&pref.kand>=0)?pref.kand:-1;
+  var s=pref?raw=pref.rest:raw;
+  /* Empty query: browse the current Kand (dohas/shlokas + the verse
+     on screen), exactly as before — an all-Kands browse would be
+     thousands of rows. */
+  if(!s){
+    var browse=[];
+    VERSES.forEach(function(v,i){if(i===idx||v.kind==="doha"||v.kind==="shloka")browse.push({kand:currentKand,verse:i})});
+    updateJumpScope();
+    var sc0=$("jumpScope");
+    if(sc0)sc0.textContent="Search all 7 Kands — "+KANDS[currentKand]+" · "+browse.length+" dohas & shlokas";
+    renderJumpHits(browse);
     return;
   }
-  var s=(pref?raw=pref.rest:raw).toLowerCase(),hits=[];
-  var numOnly=/^\d+$/.test(s);
-  VERSES.forEach(function(v,i){
-    if(!s){if(i===idx||v.kind==="doha"||v.kind==="shloka")hits.push(i);return}
-    if(numOnly){
-      if(v.type.replace(/\D/g,"")===s)hits.push(i);
-      return;
-    }
-    if(v.type.toLowerCase().indexOf(s)!==-1||v.awadhi.toLowerCase().indexOf(s)!==-1||
-       v.hi.toLowerCase().indexOf(s)!==-1||(v.en&&v.en.toLowerCase().indexOf(s)!==-1)||
-       v.translit.toLowerCase().indexOf(s)!==-1){
-      hits.push(i);
-    }
-  });
+  /* Warm every Kand in the background so a search can find verses
+     outside the Kand on screen; re-render when the rest arrive, but
+     only if the sheet is still open on this same query. */
+  if(!allKandsLoaded()){
+    warmAllKandsForSearch().then(function(){
+      if($("jumpSheet").hidden)return;
+      var inp=$("jumpInput");if(!inp||inp.value!==q)return;
+      renderJumpList(q);
+    });
+  }
+  var hits=searchAllKands(s,scopeKand);
   updateJumpScope();
   var sc2=$("jumpScope");
-  if(sc2)sc2.textContent="Search in "+KANDS[currentKand]+" only — "+hits.length+" result"+(hits.length===1?"":"s");
-  if(!hits.length){list.innerHTML='<div class="empty">No matching verses found in '+KANDS[currentKand]+'.</div>';return}
-  hits.slice(0,40).forEach(function(i){
-    var v=VERSES[i],b=document.createElement("button");
-    b.type="button";b.className="saved-row";
-    b.innerHTML="<b>"+KANDS[currentKand]+" · "+v.type+(i===idx?" · ● Now":"")+"</b><p>"+v.awadhi.slice(0,110)+(v.awadhi.length>110?"…":"")+"</p>";
-    b.addEventListener("click",function(){closeJumpSheet();if(currentTab!=="listen")switchTab("listen");jumpTo(i)});
-    list.appendChild(b);
-  });
+  var scopeLabel=scopeKand>=0?"Search in "+KANDS[scopeKand]+" only":"Search all 7 Kands";
+  var loaded=0;
+  for(var k=0;k<KANDS.length;k++){var l=(k===currentKand)?VERSES:KAND_CACHE[k];if(l&&l.length)loaded++}
+  if(sc2)sc2.textContent=scopeLabel+" — "+hits.length+" result"+(hits.length===1?"":"s")+(loaded<7?" · loading "+(7-loaded)+" more Kand"+((7-loaded)===1?"":"s"):"");
+  if(!hits.length){list.innerHTML='<div class="empty">No matching verses found in '+(scopeKand>=0?KANDS[scopeKand]:"all 7 Kands")+'.</div>';return}
+  renderJumpHits(hits.slice(0,40));
 }
 var jumpOpenedAt=0;
 function openJumpSheet(){
@@ -3766,7 +3845,7 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,crossKandBest:crossKandBest,preloadAllKands:preloadAllKands,cacheKand:cacheKand,flowResetKand:flowResetKand,kandIndexed:function(k){return !!KAND_WORDS[k]},chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveViewerMissing:liveViewerMissing,liveViewerEnded:liveViewerEnded,liveViewerNotSetup:liveViewerNotSetup,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
+window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,crossKandBest:crossKandBest,preloadAllKands:preloadAllKands,cacheKand:cacheKand,searchAllKands:searchAllKands,renderJumpList:renderJumpList,jumpSearchHit:jumpSearchHit,warmAllKandsForSearch:warmAllKandsForSearch,allKandsLoaded:allKandsLoaded,flowResetKand:flowResetKand,kandIndexed:function(k){return !!KAND_WORDS[k]},chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveViewerMissing:liveViewerMissing,liveViewerEnded:liveViewerEnded,liveViewerNotSetup:liveViewerNotSetup,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
 KAND_CACHE[4]=VERSES;
 buildKandIndex(4,VERSES); /* cross-Kand scan (Dec 26): the built-in Kand is indexed from the start */
 loadState();
