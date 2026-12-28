@@ -799,7 +799,11 @@ async function main() {
     // scan's floor was the anchor (342, set on entering Chant Along),
     // so it could not even see SK-098, and the forward-only rule
     // would have thrown a behind-position match away anyway.
-    assert(leftAt >= 0 && leftAt <= 8.1, "must leave idx 342 within the first 3 finals, left at " + leftAt + "s");
+    // Screen-first (Dec 28): the jump now waits for the screen area
+    // to fail 3 finals in a row, so it leaves on the 3rd segment
+    // (start 8.12 s) — still within the first 3 finals, which is
+    // what this test is really asserting.
+    assert(leftAt >= 0 && leftAt <= 12, "must leave idx 342 within the first 3 finals, left at " + leftAt + "s");
     assert(Math.abs(CT.idx - 99) <= 1, "after 6 segments idx=" + CT.idx + " want 99 +/- 1 (SK-100)");
   });
 
@@ -1246,10 +1250,21 @@ async function main() {
     await CT.cacheKand(3); // warm Kishkindha quietly (disk fetch) — the preload path, no Kand switch, so CT.VERSES stays Sundarkand
     assert(CT.kandIndexed(3), "Kishkindha index must be built after cacheKand");
     chantAt(CT, 4, CT.VERSES, 58, T0); // parked at Sundarkand Chaupai 59, Sandeep's live case
+    /* Screen-first (Dec 28, video 2): a cross-Kand jump needs the
+       screen area to fail first. The first two finals must NOT jump;
+       the 3rd consecutive final with no screen-area match opens the
+       cross-Kand scan and the jump fires on it. */
+    const kk = KISH[7].awadhi;
+    feed(CT, kk, true, T0 + 500);
+    assert(CT.currentKand === 4, "1st cross-Kand feed must not jump, kand=" + CT.currentKand);
+    assert(CT.screenFails === 1, "1st failing final, screenFails=" + CT.screenFails);
+    feed(CT, kk, true, T0 + 1000);
+    assert(CT.currentKand === 4, "2nd cross-Kand feed must not jump, kand=" + CT.currentKand);
+    assert(CT.screenFails === 2, "2nd failing final, screenFails=" + CT.screenFails);
     const t0 = Date.now();
-    feedGrowing(CT, KISH[7].awadhi, T0 + 500, 2000);
+    feed(CT, kk, true, T0 + 1500);
     console.log("    (X1 cross-Kand jump took " + (Date.now() - t0) + " ms in the lab)");
-    assert(CT.currentKand === 3, "must leave Sundarkand, kand=" + CT.currentKand);
+    assert(CT.currentKand === 3, "after 3 failing finals the jump must fire, kand=" + CT.currentKand);
     assert(CT.idx === 7, "must land on Kishkindha Chaupai 1 (idx 7), idx=" + CT.idx);
     assert(CT.chantWordConfirmed > 0, "words must light on the lock");
     assert(/following you/.test(lineOf(document)), "chant line must say following you: " + lineOf(document));
@@ -1259,8 +1274,14 @@ async function main() {
     const { CT, document } = newPage();
     const sk99 = headWords(CT, 98, 8); // Sundarkand words, captured before switching Kands
     chantAt(CT, 3, KISH, 7, T0); // parked on Kishkindha Chaupai 1
+    /* Screen-first (Dec 28): the first two finals must NOT jump back;
+       the 3rd consecutive final with no screen-area match jumps. */
     feed(CT, sk99, true, T0 + 500);
-    assert(CT.currentKand === 4, "must jump back to Sundarkand, kand=" + CT.currentKand);
+    assert(CT.currentKand === 3, "1st feed must not jump back, kand=" + CT.currentKand);
+    feed(CT, sk99, true, T0 + 1000);
+    assert(CT.currentKand === 3, "2nd feed must not jump back, kand=" + CT.currentKand);
+    feed(CT, sk99, true, T0 + 1500);
+    assert(CT.currentKand === 4, "after 3 failing finals the jump back must fire, kand=" + CT.currentKand);
     assert(CT.idx === 98, "must land on SK-099, idx=" + CT.idx);
     assert(/following you/.test(lineOf(document)), "chant line must say following you: " + lineOf(document));
   });
@@ -1513,6 +1534,33 @@ async function main() {
       "bare '10' must still find Doha 10");
   });
 
+  await test("J11 'Show more' extends the list in place — the sheet stays open (Dec 28 video 1)", async () => {
+    const { CT, document } = newPage();
+    await CT.preloadAllKands();
+    /* Open the sheet the way the user does — one tap on the search
+       button — so the backdrop guard is armed exactly as in real use. */
+    document.querySelector("#searchBtn").click();
+    assert(document.querySelector("#jumpSheet").hidden === false, "one tap must open the jump sheet");
+    CT.renderJumpList("chaupai");
+    assert(jumpRows(document).length === 40, "first page must show 40 rows");
+    /* Past the 350 ms backdrop guard: without the fix, the detached
+       Show-more button reads as a backdrop click and closes the sheet. */
+    await sleep(400);
+    let more = document.querySelector("#jumpList .jump-more-btn");
+    assert(more, "a Show more button must be present");
+    more.click();
+    assert(document.querySelector("#jumpSheet").hidden === false,
+      "the sheet must STAY open after Show more — it closed the whole sheet in Sandeep's video");
+    assert(jumpRows(document).length === 80, "the list must grow to 80 rows in place, got " + jumpRows(document).length);
+    more = document.querySelector("#jumpList .jump-more-btn");
+    assert(more, "a second Show more button must be present");
+    more.click();
+    assert(document.querySelector("#jumpSheet").hidden === false, "the sheet must stay open after a second Show more");
+    assert(jumpRows(document).length === 120, "the list must grow to 120 rows in place, got " + jumpRows(document).length);
+    const scope = document.querySelector("#jumpScope").textContent;
+    assert(/showing 120/.test(scope), "scope must track the shown count, got: " + scope);
+  });
+
   console.log("== Search-anchored chant + listening flow (Dec 28) ==");
   /* Sandeep, Dec 28: searching / jumping to a verse first should
      anchor Chant Along — the matcher knows the context, so 1 word
@@ -1586,13 +1634,29 @@ async function main() {
     assert(CT.idx === 101, "new-anchor word must follow to 101, idx=" + CT.idx);
   });
 
-  await test("A4 a strong 4-word match elsewhere still wins over the anchor", () => {
+  await test("A4 a strong 4-word match elsewhere does NOT win while the screen area matches (Dec 28 screen-first)", () => {
     const { CT } = newPage();
     chantAt(CT, 4, CT.VERSES, 58, T0);
     const anchorPair = firstContentWords(CT, 58, 2);
     const far = headWords(CT, 98, 8);
     feed(CT, anchorPair + " " + far, true, T0 + 500);
-    assert(CT.idx === 98, "4-word global match must win, idx=" + CT.idx);
+    assert(CT.idx === 58, "screen area must win: stay on 58, idx=" + CT.idx);
+    assert(CT.chantWordConfirmed > 0, "anchored 2 words must lock on the screen verse");
+    assert(CT.chantAnchorIdx === 58, "anchor must stay on 58, anchor=" + CT.chantAnchorIdx);
+    assert(CT.screenFails === 0, "a screen-area match must reset the failure count, screenFails=" + CT.screenFails);
+    /* After 3 finals with no screen-area match, the far match wins —
+       on the 4th feed: the lock above also engaged the local window,
+       which re-opens at the top of the next result after 3 local
+       failures (the same shape as Z3/X4). */
+    feed(CT, far, true, T0 + 1000);
+    assert(CT.idx === 58, "1st failing final must not jump, idx=" + CT.idx);
+    feed(CT, far, true, T0 + 1500);
+    assert(CT.idx === 58, "2nd failing final must not jump, idx=" + CT.idx);
+    feed(CT, far, true, T0 + 2000);
+    assert(CT.idx === 58, "3rd failing final must not jump, idx=" + CT.idx);
+    assert(CT.localFails === 3, "3 consecutive finals with no local match, localFails=" + CT.localFails);
+    feed(CT, far, true, T0 + 2500);
+    assert(CT.idx === 98, "after the sustained failure the far match must win, idx=" + CT.idx);
     assert(CT.chantAnchorIdx === 98, "anchor must move to the winning verse, anchor=" + CT.chantAnchorIdx);
   });
 
@@ -1613,6 +1677,56 @@ async function main() {
     assert(CT.idx === 59, "must advance to 59, idx=" + CT.idx);
     assert(CT.chantWordConfirmed > 0, "anchored 2-word final must lock the next verse");
     assert(CT.flowLocks === 1, "flowLocks=" + CT.flowLocks);
+  });
+
+  await test("B1 anchored on Sundarkand Chaupai 17, a garbled result with a 4-word Bal Kand run stays put (Dec 28 video 2)", async () => {
+    const { CT, document } = newPage();
+    await CT.cacheKand(0); // Bal loaded, so the cross scan CAN find Bal verse 0
+    assert(CT.kandIndexed(0), "Bal index must be built after cacheKand");
+    chantAt(CT, 4, CT.VERSES, 101, T0); // SK-102, Chaupai 17 verse 2 — Sandeep's screen in the video
+    /* Feed: 2 anchor words (SK-102) + the first 4 content words of
+       Bal Kand verse 0 — a garbled opening result that matches the
+       screen area AND has a 4-run in Bal Kand. Precondition: the
+       cross scan really would find that 4-run. */
+    const anchorPair = firstContentWords(CT, 101, 2);
+    const bal0 = CT.normWords(BAL[0].awadhi).filter((w) => !CT.isStopWord(w)).slice(0, 4).join(" ");
+    const heard = anchorPair + " " + bal0;
+    const x0 = CT.crossKandBest(CT.normWords(heard), 4);
+    assert(x0.kand === 0 && x0.best === 0 && x0.run >= 4,
+      "precondition: cross scan must find a 4-run in Bal verse 0, got " + JSON.stringify(x0));
+    feed(CT, heard, true, T0 + 500);
+    assert(CT.currentKand === 4, "must stay in Sundarkand, kand=" + CT.currentKand);
+    assert(CT.idx === 101, "must stay on Chaupai 17, idx=" + CT.idx);
+    assert(CT.chantWordConfirmed > 0, "anchored 2 words must lock on the screen verse");
+    assert(CT.screenFails === 0, "a screen-area match must reset the failure count, screenFails=" + CT.screenFails);
+    void document;
+  });
+
+  await test("B2 a search jump to Chaupai 17 anchors chanting there, and one garbled final cannot move it", () => {
+    const { CT } = newPage();
+    CT.setMode("chant"); // entering Chant Along on verse 0
+    CT.jumpSearchHit(4, 101); // search jump to SK-102 (Chaupai 17)
+    assert(CT.idx === 101, "jump must land on 101, idx=" + CT.idx);
+    assert(CT.chantAnchorKand === 4 && CT.chantAnchorIdx === 101,
+      "search jump must anchor on 101, anchor=" + CT.chantAnchorKand + ":" + CT.chantAnchorIdx);
+    /* One full Kishkindha final: before the fix the cross scan jumped
+       Kands on the first garbled result. Now the screen area has not
+       failed yet, so the page must stay. */
+    feed(CT, KISH[7].awadhi, true, T0 + 500);
+    assert(CT.currentKand === 4, "one garbled final must not jump Kands, kand=" + CT.currentKand);
+    assert(CT.idx === 101, "must stay on Chaupai 17, idx=" + CT.idx);
+    assert(CT.screenFails === 1, "one failing final, screenFails=" + CT.screenFails);
+  });
+
+  await test("B3 20 s without a screen-area match also re-opens the cross-Kand scan", async () => {
+    const { CT } = newPage();
+    await CT.cacheKand(3);
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    feed(CT, KISH[7].awadhi, true, T0 + 500); // 1 failing final
+    assert(CT.currentKand === 4, "1st feed must not jump, kand=" + CT.currentKand);
+    feed(CT, KISH[7].awadhi, true, T0 + 21000); // 21 s later — the time rule, not the count rule
+    assert(CT.currentKand === 3, "after 20 s without a screen match the jump must fire, kand=" + CT.currentKand);
+    assert(CT.idx === 7, "must land on KK-008, idx=" + CT.idx);
   });
 
   await test("A7 Chant Along shows 'Start here: search, then chant' and one tap opens the jump sheet", () => {
