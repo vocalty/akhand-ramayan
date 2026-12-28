@@ -437,6 +437,9 @@ body.night .jump-chip{color:#fdba74}
 .jump-list{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .jump-scope{font-size:12.5px;font-weight:700;color:var(--muted,#8a6d4b);padding:2px 2px 8px}
 .jump-list .saved-row{margin-bottom:8px}
+.jump-more-btn{display:block;width:100%;padding:12px;border-radius:14px;border:1px solid var(--line);
+  background:var(--card);font-size:14px;font-weight:800;color:var(--maroon2);cursor:pointer}
+body.night .jump-more-btn{color:#fdba74}
 .recenter-pill{position:fixed;left:50%;bottom:calc(var(--bottom-stack-h,154px) + var(--bottom-pad) + 10px);
   transform:translateX(-50%);z-index:44;display:none;align-items:center;gap:6px;
   padding:9px 16px;border-radius:999px;background:var(--maroon);color:#fff;
@@ -2320,6 +2323,20 @@ function globalBest(heard,minRun){
      2+ verses). */
 var ANCHOR_WINDOW=4, ANCHOR_STALE_MS=60000;
 var chantAnchorKand=-1, chantAnchorIdx=0, chantAnchorAt=0;
+/* Local window (Dec 28, 2026 — Sandeep's rule): after the first
+   match/lock, the recogniser stops searching the whole book.
+   Matching is limited to the locked verse + the next ~4 verses,
+   same Kand — the pace flow already knows where it is, so inside
+   that small window even 1–2 words (even a partial / fuzzy word)
+   is enough to confirm and continue, and a same-word match to a
+   far-away verse can never pull the page away. The whole-Kand and
+   cross-Kand scans only run again after a sustained local failure
+   (3 consecutive finals with no local match, or 20 s without one)
+   or when the user jumps/taps elsewhere (jumpTo / Kand switch
+   clears it via flowResetKand, mic-off via flowReset). A lock
+   re-engages it. */
+var LOCAL_WINDOW_AHEAD=4, LOCAL_FAIL_COUNT=3, LOCAL_FAIL_MS=20000;
+var localWindow=false, localFails=0, localLastMatchAt=0;
 function setChantAnchor(k,vi){
   chantAnchorKand=k;chantAnchorIdx=vi;chantAnchorAt=flowNow();
 }
@@ -2362,6 +2379,10 @@ function matchHeard(text,isFinal){
   markHearing();
   var heardContent=contentWords(heard).length;
   chantLastHeard=text;
+  /* Local window (Dec 28): a sustained local failure re-opens the
+     whole-book search for THIS result — the global / cross-Kand
+     scans below run again. */
+  if(localWindow&&(localFails>=LOCAL_FAIL_COUNT||flowNow()-localLastMatchAt>LOCAL_FAIL_MS)){localWindow=false;localFails=0;}
   /* Search anchor (Dec 28): check the anchored verse first. A
      cross-Kand anchor (searched verse in another Kand, page since
      moved) only counts at 2+ words and only if that Kand is already
@@ -2396,11 +2417,17 @@ function matchHeard(text,isFinal){
      from the current verse. 8 verses ahead max, no wrap. */
   var from=chantLiveTentative?chantTentativeFrom:idx;
   var best=-1,bestSeq=0,bestSeqWords=null;
-  for(var k=0;k<8&&from+k<VERSES.length;k++){
+  /* Local window (Dec 28): after a lock, search only the locked
+     verse + the next 4, and a 1-word run counts there — but only
+     on the current verse or the next one, so a single fuzzy word
+     can never jump 2+ verses (Dec 12 lesson). */
+  var winAhead=localWindow?LOCAL_WINDOW_AHEAD:7;
+  for(var k=0;k<=winAhead&&from+k<VERSES.length;k++){
     var i=from+k;
     var verseWords=normWords(VERSES[i].awadhi);
     var d=seqRunDetail(heard,verseWords);
-    if(d.run<2)continue;
+    if(d.run<(localWindow?1:2))continue;
+    if(localWindow&&d.run===1&&i>idx+1)continue;
     /* Rank: longest run first, then RAREST sequence (fix 4 — the
        verse whose sequence occurs in fewest verses wins), then
        closest verse. */
@@ -2423,7 +2450,7 @@ function matchHeard(text,isFinal){
      after this and can override it. */
   if(bestSeq<2){
     var hBridge=contentWords(heard),freshBridge=Math.max(0,hBridge.length-10);
-    for(var bi=0;bi<8&&from+bi+1<VERSES.length;bi++){
+    for(var bi=0;bi<=(localWindow?3:7)&&from+bi+1<VERSES.length;bi++){
       var tailW=contentWords(normWords(VERSES[from+bi].awadhi)).slice(-6);
       var headW=contentWords(normWords(VERSES[from+bi+1].awadhi)).slice(0,8);
       var tIdx=-1,hdIdx=-1;
@@ -2447,7 +2474,12 @@ function matchHeard(text,isFinal){
      still override it with a strong (4-word) match. */
   if(anchorCand&&anchorCand.kand===currentKand){
     var anchD=anchorCand.verse-idx;
-    if((anchD===0||anchD===1)&&(anchorCand.run>bestSeq||(anchorCand.run===bestSeq&&best!==anchorCand.verse))){
+    /* Local window (Dec 28): after a lock the anchor's lowered
+       thresholds reach the whole window (anchor + next 4) — but
+       only for a strictly better run; on a tie the forward best
+       stands, so a 2-word guess 2+ verses ahead never wins a tie. */
+    var anchorReach=(localWindow&&anchorCand.run>=2)?LOCAL_WINDOW_AHEAD:1;
+    if(anchD>=0&&anchD<=anchorReach&&(anchorCand.run>bestSeq||((anchD===0||anchD===1)&&anchorCand.run===bestSeq&&best!==anchorCand.verse))){
       best=anchorCand.verse;bestSeq=anchorCand.run;bestSeqWords=anchorCand.words;
     }
   }
@@ -2508,7 +2540,7 @@ function matchHeard(text,isFinal){
      like a cold start: a 3-run on garbled opening words once jumped
      683 verses away (clip 3, Dec 12). */
   var unconfirmed=(chantWordConfirmed===0&&!chantLiveTentative);
-  if((coldStart||best<0||bestSeq<=2)&&heardContent>=3){
+  if(!localWindow&&(coldStart||best<0||bestSeq<=2)&&heardContent>=3){
     var g=globalBest(heard,3);
     if(g.best>=0){
       /* No forward match at all: jump within this Kand on a global
@@ -2560,7 +2592,7 @@ function matchHeard(text,isFinal){
      (it shows raw recogniser text by design). After the switch
      best===idx, so the confirming branch below runs on the new
      Kand's verse and the pace flow verifies the lock there. */
-  if(!repeatBack&&(coldStart||best<0||bestSeq<=2)&&heardContent>=3){
+  if(!localWindow&&!repeatBack&&(coldStart||best<0||bestSeq<=2)&&heardContent>=3){
     var x=crossKandBest(heard,4);
     if(x.best>=0){
       if(KAND_CACHE[x.kand]&&KAND_CACHE[x.kand].length){
@@ -2585,6 +2617,10 @@ function matchHeard(text,isFinal){
       chantStatus(text);
     }
     chantNoteNoLock(false,heardContent);
+    /* Local window (Dec 28): no match at all in the window on a
+       final is a failure — 3 in a row re-open the whole-book
+       search (checked at the top of the next matchHeard). */
+    if(localWindow&&isFinal&&heardContent>=2)localFails++;
     return;
   }
   chantLastScore=bestSeq; /* rarity/probability is no longer shown (Match row removed) */
@@ -2602,6 +2638,7 @@ function matchHeard(text,isFinal){
      3+ = strong/confirmed (interim moves, final locks). A final
      result at 2 words alone never advances or locks. */
   var hit=isFinal?bestSeq>=3:bestSeq>=2;
+  if(localWindow){hit=isFinal?bestSeq>=2:bestSeq>=1;} /* local window (Dec 28): 1 word follows (interim), 2 words lock (final) */
   if(anchorHit){if(bestSeq>=2)hit=true;else if(bestSeq===1&&!isFinal)hit=true;} /* anchored: 2 words lock, 1 word follows tentatively (interim only) */
   /* Relocation (Dec 24 fix): the global scan found a strong (4+)
      match on a verse BEHIND the current position, and nothing is
@@ -2688,7 +2725,7 @@ function matchHeard(text,isFinal){
        re-chant on a final result). */
     idx=best;elapsed=0;
     chantLiveTentative=!isFinal;
-    if(isFinal&&bestSeq>=3){chantLiveTentative=false;chantTentativeFrom=idx;chantFinal=chantConsumeTail(heard,bestSeqWords)}
+    if(isFinal&&(bestSeq>=3||(localWindow&&bestSeq>=2))){chantLiveTentative=false;chantTentativeFrom=idx;chantFinal=chantConsumeTail(heard,bestSeqWords)}
     updateActive(true);
     if(isFinal){
       /* Final result that moved us here: light the matched words on
@@ -2715,7 +2752,7 @@ function matchHeard(text,isFinal){
        lock — karaoke state (chantWordConfirmed) is separate, so the
        rest of this verse still lights up correctly. */
     chantLiveTentative=!isFinal;
-    if(isFinal){chantTentativeFrom=idx;if(bestSeq>=3)chantFinal=chantConsumeTail(heard,bestSeqWords)}
+    if(isFinal){chantTentativeFrom=idx;if(bestSeq>=3||(localWindow&&bestSeq>=2))chantFinal=chantConsumeTail(heard,bestSeqWords)}
     updateActive(true);
     chantSay("🎙 Listening · ✓ "+VERSES[idx].type+" — following you"+seqLabel+(isFinal?"":" (live)")+".");
     chantStatus(text);
@@ -2737,13 +2774,22 @@ function matchHeard(text,isFinal){
      global) re-anchors here, so the next words are judged in the
      new context. */
   if(hit&&(advancing||confirming||correcting))setChantAnchor(currentKand,idx);
-  chantNoteNoLock(isFinal&&(bestSeq>=3||(anchorHit&&bestSeq>=2))&&(advancing||confirming||correcting),heardContent);
+  chantNoteNoLock(isFinal&&(bestSeq>=3||(anchorHit&&bestSeq>=2)||(localWindow&&bestSeq>=2))&&(advancing||confirming||correcting),heardContent);
   /* Pace flow: check this result against the clock (Dec 24). */
   flowVerify(best,bestSeq,isFinal,advancing,confirming,correcting,anchorHit);
   /* Projector focus (Dec 28): a final lock latches focus on (and
      clears a manual suppression — the next lock re-engages it). */
-  var lockedNow=(isFinal&&bestSeq>=3&&(advancing||confirming))||(anchorHit&&isFinal&&bestSeq>=2&&(advancing||confirming||correcting));
-  if(lockedNow){focusLocked=true;focusSuppressed=false;}
+  /* Local window (Dec 28): a 2-word final lock inside the window
+     counts as a lock too — the window is the context, so 2 words
+     there confirm. A lock (re-)engages the window; a result with
+     a local hit resets the failure count, a final with no local
+     hit counts toward the 3 that re-open the whole-book search. */
+  var lockedNow=(isFinal&&bestSeq>=3&&(advancing||confirming))||(anchorHit&&isFinal&&bestSeq>=2&&(advancing||confirming||correcting))||(localWindow&&isFinal&&bestSeq>=2&&(advancing||confirming||correcting));
+  if(localWindow&&!lockedNow){
+    if(hit&&best>=0){localFails=0;localLastMatchAt=flowNow();}
+    else if(isFinal&&heardContent>=2){localFails++;}
+  }
+  if(lockedNow){localWindow=true;localFails=0;localLastMatchAt=flowNow();focusLocked=true;focusSuppressed=false;}
   updateFocusMode();
 }
 /* --- Pace flow (Dec 24, 2026) ---
@@ -2779,27 +2825,37 @@ function matchHeard(text,isFinal){
      interim move) through updateActive(true), so scroll and Live
      Share follow exactly as they do for a matcher advance.
    - VERIFY: every recogniser result is checked against the clock
-     (flowVerify, called at the end of matchHeard). Same verse or
-     one ahead: re-anchor the clock to the verified word position
-     (final locks always; interim results use a 3-word lag tolerance,
-     because interim transcripts trail the voice by a beat — without
-     it the highlight would step back on every result). A genuinely
-     different verse (repeat, jump of 2+, correction): the existing
-     matcher logic snaps to it, the flow stops, and 2 fresh locks
-     are needed before it flows again. Verification always wins.
-   - SAFETY: the clock never runs more than ONE verse ahead of the
-     last verified verse; after ~3s with no recogniser result at
-     all it freezes (a pause is a pause, not a cue to scroll on);
-     tapping a verse to resync, switching Kand, or stopping the mic
-     kills the flow; 3 disagreements in one mic session fall back
-     to purely reactive matching for the rest of that session. The
-     clock is a plain interval, independent of the recogniser, so it
-     keeps flowing across the ~60s recogniser restart — exactly
-     when it matters most.
+     (flowVerify, called at the end of matchHeard). Same verse:
+     re-anchor the clock to the verified word position (final locks
+     always; interim results use a 3-word lag tolerance, because
+     interim transcripts trail the voice by a beat — without it the
+     highlight would step back on every result). Ahead of the clock:
+     fast-forward the clock there and keep flowing (Dec 28: the
+     recogniser delivers words 10–15 s late, so a result ahead is
+     the recogniser catching up, not a jump). Behind the clock:
+     ignore it — a late final for a verse the audio left long ago
+     must never rewind the clock; only the matcher's own correction
+     (a tentative overshoot corrected back, or the repeat step-back)
+     moves it back. Verification always wins, but it never stops
+     the flow.
+   - SAFETY (Dec 28, 2026): the clock never runs more than THREE
+     verses ahead of the last verified verse, and it keeps flowing
+     at the last measured pace through silence, late results and
+     garbled words — a pause is at most three verses of drift,
+     never a stall. A late result for a verse behind the clock is
+     ignored (stale recogniser output), a result ahead fast-forwards
+     the clock, and only the matcher's own correction moves it back;
+     there is no disagreement stop and no disable latch any more
+     (the Dec 28 video stall was exactly those stops: the flow died
+     on late results and never came back). Tapping a verse to
+     resync, switching Kand, or stopping the mic kills the flow.
+     The clock is a plain interval, independent of the recogniser,
+     so it keeps flowing across the ~60s recogniser restart —
+     exactly when it matters most.
    - TIME: the flow reads time through flowNow(), which the lab
      harness can override (flowSetTime) to drive the clock
      deterministically. Production always uses Date.now(). */
-var FLOW_MIN_WPS=0.5,FLOW_MAX_WPS=5,FLOW_TICK_MS=100,FLOW_SILENCE_MS=3000,FLOW_LAG_TOL=3,FLOW_MAX_AHEAD=1,FLOW_DISABLE_AFTER=3;
+var FLOW_MIN_WPS=0.5,FLOW_MAX_WPS=5,FLOW_TICK_MS=100,FLOW_SILENCE_MS=3000,FLOW_LAG_TOL=3,FLOW_MAX_AHEAD=3;
 var flowPace=0,flowLocks=0,flowActive=false,flowDisabled=false,flowDisagreements=0;
 var flowVerseStart=0,flowVerseIdx=-1,flowVerseTotal=0,flowLastVerified=-1,flowLastResultAt=0;
 var flowHeardSamples=[]; /* {t,n} per final result — the pace measurement (Dec 24 fix) */
@@ -2874,6 +2930,7 @@ function flowReset(){
   flowStop();
   flowPace=0;flowLocks=0;flowLastVerified=-1;flowLastResultAt=0;flowHeardSamples=[];
   flowVerseStart=0;flowVerseIdx=-1;flowVerseTotal=0;flowDisagreements=0;flowDisabled=false;
+  localWindow=false;localFails=0; /* mic off ends the local window too (Dec 28) */
 }
 function flowResetKand(){
   /* Kand switch (Dec 26, 2026): the verified verse, the clock
@@ -2890,6 +2947,7 @@ function flowResetKand(){
   flowStop();
   flowLocks=0;flowLastVerified=-1;flowVerseStart=0;flowVerseIdx=-1;flowVerseTotal=0;
   flowDisagreements=0;flowDisabled=false;
+  localWindow=false;localFails=0; /* jump / tap / Kand switch ends the local window (Dec 28): the next lock re-engages it */
   /* flowPace, flowHeardSamples and flowLastResultAt carry over. */
 }
 function flowRecordLock(now){
@@ -2926,28 +2984,48 @@ function flowVerify(best,bestSeq,isFinal,advancing,confirming,correcting,anchorH
   var now=flowNow();
   if(best<0)return; /* no match — the flow keeps running on the clock */
   var hit=isFinal?bestSeq>=3:bestSeq>=2;
+  if(localWindow){hit=isFinal?bestSeq>=2:bestSeq>=1;} /* local window (Dec 28): 1 word follows, 2 words lock */
   if(anchorHit){if(bestSeq>=2)hit=true;else if(bestSeq===1&&!isFinal)hit=true;} /* anchored tiers, same as matchHeard */
-  var isLock=(isFinal&&bestSeq>=3&&(advancing||confirming))||(anchorHit&&isFinal&&bestSeq>=2&&(advancing||confirming||correcting)); /* an anchored 2-word final lock counts as a lock, so the pace flow engages from it */
+  var isLock=(isFinal&&bestSeq>=3&&(advancing||confirming))||(anchorHit&&isFinal&&bestSeq>=2&&(advancing||confirming||correcting))||(localWindow&&isFinal&&bestSeq>=2&&(advancing||confirming||correcting)); /* an anchored 2-word final lock counts as a lock, so the pace flow engages from it */
   if(!flowActive){
     /* Flow not running yet: just collect locks until it can start. */
     if(isLock)flowRecordLock(now);
     return;
   }
   var flowVerse=flowVerseIdx;
-  var confirm=(best===flowVerse)||(best===flowVerse+1);
   if(!hit&&!correcting)return; /* weak result, no move — flow keeps running */
-  if(!confirm){
-    /* Disagreement: repeat, jump of 2+, or correction to a verse
-       behind the clock. The existing matcher logic already snapped
-       to it. Stop the flow; a fresh run needs 2 locks. This lock
-       (if it was a final one) counts as the first of the fresh run. */
-    flowDisagreements++;
-    flowStop();flowLocks=0;flowVerseStart=0;flowVerseIdx=-1;flowVerseTotal=0;
-    if(flowDisagreements>=FLOW_DISABLE_AFTER)flowDisabled=true;
-    if(isFinal&&bestSeq>=3){flowLocks=1;flowLastVerified=idx}
+  if(correcting){
+    /* The matcher corrected its own tentative overshoot (or the
+       repeat step-back): follow it back and keep flowing — the
+       correction is authoritative, it is the matcher's own move. */
+    flowVerseIdx=best;flowVerseTotal=flowVerseWords(best);flowLastVerified=best;
+    if(flowPace)flowVerseStart=now-(Math.max(chantWordConfirmed,chantWordTentative)/flowPace)*1000;
+    flowDisagreements=0;
+    if(isLock)flowRecordLock(now);
+    if(flowActive)flowSetTentative(Math.floor(flowPredictedWords(now)));
     return;
   }
-  /* Confirm: the clock is (nearly) right. */
+  if(best>flowVerse){
+    /* Ahead of the clock: the recogniser caught up late (Dec 28
+       video — words arrive 10–15 s late) or the matcher jumped
+       forward. Fast-forward the clock there and keep flowing; the
+       next heard words re-verify. Never stop on this. */
+    flowVerseIdx=best;flowVerseTotal=flowVerseWords(best);flowLastVerified=best;
+    if(flowPace)flowVerseStart=now-(Math.max(chantWordConfirmed,chantWordTentative)/flowPace)*1000;
+    flowDisagreements=0;
+    if(isLock)flowRecordLock(now);
+    if(flowActive)flowSetTentative(Math.floor(flowPredictedWords(now)));
+    return;
+  }
+  if(best<flowVerse){
+    /* Behind the clock and not a matcher correction: stale
+       recogniser output (a late final for a verse the audio left
+       long ago). Ignore it — keep flowing. A single late strong
+       result must never rewind the clock; only the matcher's own
+       correction (above) moves it back. */
+    return;
+  }
+  /* Confirm: the clock is right. */
   if(isLock){
     flowRecordLock(now); /* pace + verified + anchor; flow continues */
   }else{
@@ -2966,25 +3044,36 @@ function flowTick(now){
   now=(typeof now==="number")?now:flowNow();
   if(!flowActive||!chantListening||!chantMode||flowDisabled)return;
   if(!flowPace||flowLocks<2)return;
-  /* The verse moved without the flow (media key, or a matcher path
-     the flow did not see): stop rather than light the wrong verse. */
-  if(flowVerseIdx!==idx){flowStop();return}
+  /* The verse moved without the flow (a tentative interim move, a
+     matcher correction, or a media key): follow it — re-anchor the
+     clock there and keep flowing, instead of stopping. Stopping
+     here was the Dec 28 video stall: the matcher finally moved to
+     verse 3 at ~30 s and the next tick killed the flow. The cap
+     below still bounds how far the clock can run from the last
+     verified verse. */
+  if(flowVerseIdx!==idx){
+    flowVerseIdx=idx;flowVerseTotal=flowVerseWords(idx);
+    if(idx<flowLastVerified)flowLastVerified=idx;
+    if(flowPace)flowVerseStart=now-(Math.max(chantWordConfirmed,chantWordTentative)/flowPace)*1000;
+    flowFrozenAt=0;
+  }
   /* Dry stretch (Dec 28, 2026): the clock used to FREEZE after ~3 s
      with no recogniser result, so the page stalled whenever the
      recogniser went quiet — even though the chanter kept going at
      the same speed. Now it keeps flowing at the last measured pace
-     through the silence: the one-verse-ahead cap below is the only
-     bound, so it can advance one verse and hold there (fully lit,
-     tentatively) until the next result arrives. That result
-     re-verifies in flowVerify — agreement re-anchors the clock,
-     disagreement stops the flow and the matcher snaps back. A real
-     pause is therefore at most one verse of drift, never a stall. */
+     through the silence: the three-verse-ahead cap below is the only
+     bound, so it can advance up to three verses and hold there
+     (fully lit, tentatively) until the next result arrives. That
+     result re-verifies in flowVerify — agreement re-anchors the
+     clock, a result ahead fast-forwards it, a late result behind
+     it is ignored. A real pause is therefore at most three verses
+     of drift, never a stall. */
   var total=flowVerseTotal;
   if(total<=0)return;
   var w=flowPredictedWords(now);
   if(w>=total){
-    /* End of the verse on the clock. Cap: never more than one verse
-       ahead of the last verified verse. */
+    /* End of the verse on the clock. Cap: never more than
+       FLOW_MAX_AHEAD (3) verses ahead of the last verified verse. */
     if(idx>=flowLastVerified+FLOW_MAX_AHEAD||idx+1>=VERSES.length){
       /* Hold at the end of the verse (all words lit tentatively)
          and wait for verification. */
@@ -3928,16 +4017,36 @@ function parseKandPrefix(q){
   }
   return null;
 }
+/* Dec 28, 2026 — type+number queries ("chaupai 17", "doha 10",
+   "shloka 1"; with a Kand prefix, e.g. "sundar kand chaupai 17",
+   the prefix is stripped first so the rest ends in the type and
+   number): return ONLY verses of exactly that type and number, in
+   verse order. A broad type word like "chaupai" matches 4,645
+   verses, so a plain substring scan can never surface Chaupai 17
+   in the first page of results — Sandeep hit this live typing
+   "sundar kand chaupai" and stopping at Chaupai 9. The verse type
+   here is the display form ("Chaupai 17", "Doha 4क"), so the
+   number is the digits after the type word. Hindi type words
+   (चौपाई, दोहा, श्लोक, सोरठा, छंद) work too. */
+var TYPE_WORDS={chaupai:"chaupai",doha:"doha",shloka:"shloka",soratha:"soratha",chhand:"chhand",chand:"chhand",
+  "चौपाई":"chaupai","दोहा":"doha","श्लोक":"shloka","सोरठा":"soratha","छंद":"chhand","छन्द":"chhand"};
+function parseTypeNumber(s){
+  var m=(s||"").trim().toLowerCase().match(/(chaupai|doha|shloka|soratha|chhand|chand|चौपाई|दोहा|श्लोक|सोरठा|छंद|छन्द)s?\s+(\d+)\s*$/);
+  if(!m)return null;
+  return {type:TYPE_WORDS[m[1]]||m[1],num:m[2]};
+}
 /* Search the loaded Kands for a query. Returns [{kand, verse}] in
    Kand order, then verse order. scopeKand (>=0) restricts to one
    Kand (a Kand-name prefix); otherwise every loaded Kand is
    searched. Cheap on a phone: plain substring scans over the loaded
    verse lists — ~6,173 short texts, a few ms per keystroke — and
-   collection stops at 200 hits (the sheet shows 40). */
+   collection is uncapped (the old 200 cap hid verses a broad query
+   could never reach); the sheet pages 40 hits at a time instead. */
 function searchAllKands(q,scopeKand){
   var s=(q||"").trim().toLowerCase();
   if(!s)return [];
   var numOnly=/^\d+$/.test(s);
+  var typeNum=parseTypeNumber(s);
   var hits=[];
   for(var k=0;k<KANDS.length;k++){
     if(typeof scopeKand==="number"&&scopeKand>=0&&k!==scopeKand)continue;
@@ -3945,16 +4054,17 @@ function searchAllKands(q,scopeKand){
     if(!list||!list.length)continue;
     for(var i=0;i<list.length;i++){
       var v=list[i];
-      if(numOnly){
+      if(typeNum){
+        var tm=v.type.toLowerCase().match(/^([a-z]+)\s+(\d+)/);
+        if(tm&&tm[1]===typeNum.type&&tm[2]===typeNum.num)hits.push({kand:k,verse:i});
+      }else if(numOnly){
         if(v.type.replace(/\D/g,"")===s)hits.push({kand:k,verse:i});
       }else if(v.type.toLowerCase().indexOf(s)!==-1||v.awadhi.toLowerCase().indexOf(s)!==-1||
         v.hi.toLowerCase().indexOf(s)!==-1||(v.en&&v.en.toLowerCase().indexOf(s)!==-1)||
         v.translit.toLowerCase().indexOf(s)!==-1){
         hits.push({kand:k,verse:i});
       }
-      if(hits.length>=200)break;
     }
-    if(hits.length>=200)break;
   }
   return hits;
 }
@@ -3964,6 +4074,12 @@ function allKandsLoaded(){
     if(!list||!list.length)return false;
   }
   return true;
+}
+/* One verse by Kand + index (test hook: lets the harness check the
+   type/id of a search hit without reaching into KAND_CACHE). */
+function kandVerse(k,i){
+  var list=(k===currentKand)?VERSES:KAND_CACHE[k];
+  return list&&list[i];
 }
 var jumpWarmPromise=null; /* one shared all-Kands warm-up for the jump sheet */
 function warmAllKandsForSearch(){
@@ -4004,6 +4120,34 @@ function renderJumpHits(hits){
     list.appendChild(b);
   });
 }
+/* Dec 28, 2026 — paged jump list: the sheet used to render only
+   the first 40 hits, so a broad query like "chaupai" (4,645 hits)
+   stopped at Chaupai 9 and Chaupai 17 was unreachable. Now it
+   shows 40 at a time with a "Show more" button that loads the next
+   40, repeatedly, until every collected hit is shown; the scope
+   line says how many are shown vs the total. A background warm-up
+   re-render keeps the pages already shown, so it never yanks the
+   list back to the top while the user is paging through it. */
+var jumpHits=[],jumpShown=0,jumpLastQ="",jumpScopeLabel="",jumpLoadedKands=7;
+function refreshJumpScope(){
+  var sc=$("jumpScope");if(!sc||!jumpScopeLabel)return;
+  sc.textContent=jumpScopeLabel+" — "+jumpHits.length+" result"+(jumpHits.length===1?"":"s")+" — showing "+jumpShown+
+    (jumpLoadedKands<7?" · loading "+(7-jumpLoadedKands)+" more Kand"+((7-jumpLoadedKands)===1?"":"s"):"");
+}
+function renderJumpPage(n){
+  var list=$("jumpList");if(!list)return;
+  var more=list.querySelector(".jump-more-btn");if(more)more.remove();
+  var end=Math.min(jumpHits.length,jumpShown+n);
+  renderJumpHits(jumpHits.slice(jumpShown,end));
+  jumpShown=end;
+  refreshJumpScope();
+  if(jumpShown<jumpHits.length){
+    var b=document.createElement("button");b.type="button";b.className="jump-more-btn";
+    b.textContent="Show more — "+jumpShown+" of "+jumpHits.length+" shown";
+    b.addEventListener("click",function(){renderJumpPage(40)});
+    list.appendChild(b);
+  }
+}
 function renderJumpList(q){
   var list=$("jumpList");if(!list)return;list.innerHTML="";
   var raw=(q||"").trim();
@@ -4036,13 +4180,18 @@ function renderJumpList(q){
   }
   var hits=searchAllKands(s,scopeKand);
   updateJumpScope();
-  var sc2=$("jumpScope");
-  var scopeLabel=scopeKand>=0?"Search in "+KANDS[scopeKand]+" only":"Search all 7 Kands";
-  var loaded=0;
-  for(var k=0;k<KANDS.length;k++){var l=(k===currentKand)?VERSES:KAND_CACHE[k];if(l&&l.length)loaded++}
-  if(sc2)sc2.textContent=scopeLabel+" — "+hits.length+" result"+(hits.length===1?"":"s")+(loaded<7?" · loading "+(7-loaded)+" more Kand"+((7-loaded)===1?"":"s"):"");
-  if(!hits.length){list.innerHTML='<div class="empty">No matching verses found in '+(scopeKand>=0?KANDS[scopeKand]:"all 7 Kands")+'.</div>';return}
-  renderJumpHits(hits.slice(0,40));
+  jumpScopeLabel=scopeKand>=0?"Search in "+KANDS[scopeKand]+" only":"Search all 7 Kands";
+  jumpLoadedKands=0;
+  for(var k=0;k<KANDS.length;k++){var l=(k===currentKand)?VERSES:KAND_CACHE[k];if(l&&l.length)jumpLoadedKands++}
+  jumpHits=hits;
+  var prevShown=(q===jumpLastQ)?jumpShown:0; /* warm re-render keeps the pages already shown */
+  jumpLastQ=q;jumpShown=0;
+  if(!hits.length){
+    var sc2=$("jumpScope");
+    if(sc2)sc2.textContent=jumpScopeLabel+" — 0 results"+(jumpLoadedKands<7?" · loading "+(7-jumpLoadedKands)+" more Kand"+((7-jumpLoadedKands)===1?"":"s"):"");
+    list.innerHTML='<div class="empty">No matching verses found in '+(scopeKand>=0?KANDS[scopeKand]:"all 7 Kands")+'.</div>';return;
+  }
+  renderJumpPage(Math.max(40,prevShown));
 }
 var jumpOpenedAt=0;
 function openJumpSheet(){
@@ -4061,7 +4210,7 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,crossKandBest:crossKandBest,preloadAllKands:preloadAllKands,cacheKand:cacheKand,searchAllKands:searchAllKands,renderJumpList:renderJumpList,jumpSearchHit:jumpSearchHit,warmAllKandsForSearch:warmAllKandsForSearch,allKandsLoaded:allKandsLoaded,flowResetKand:flowResetKand,setChantAnchor:setChantAnchor,anchorBest:anchorBest,updateFocusMode:updateFocusMode,exitFocusMode:exitFocusMode,get focusLocked(){return focusLocked},get focusSuppressed(){return focusSuppressed},get chantAnchorKand(){return chantAnchorKand},get chantAnchorIdx(){return chantAnchorIdx},kandIndexed:function(k){return !!KAND_WORDS[k]},chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveViewerMissing:liveViewerMissing,liveViewerEnded:liveViewerEnded,liveViewerNotSetup:liveViewerNotSetup,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
+window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,crossKandBest:crossKandBest,preloadAllKands:preloadAllKands,cacheKand:cacheKand,searchAllKands:searchAllKands,renderJumpList:renderJumpList,renderJumpPage:renderJumpPage,kandVerse:kandVerse,jumpSearchHit:jumpSearchHit,get jumpHits(){return jumpHits},get jumpShown(){return jumpShown},warmAllKandsForSearch:warmAllKandsForSearch,allKandsLoaded:allKandsLoaded,flowResetKand:flowResetKand,setChantAnchor:setChantAnchor,anchorBest:anchorBest,updateFocusMode:updateFocusMode,exitFocusMode:exitFocusMode,get focusLocked(){return focusLocked},get focusSuppressed(){return focusSuppressed},get chantAnchorKand(){return chantAnchorKand},get chantAnchorIdx(){return chantAnchorIdx},kandIndexed:function(k){return !!KAND_WORDS[k]},chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveViewerMissing:liveViewerMissing,liveViewerEnded:liveViewerEnded,liveViewerNotSetup:liveViewerNotSetup,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get localWindow(){return localWindow},get localFails(){return localFails},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
 KAND_CACHE[4]=VERSES;
 buildKandIndex(4,VERSES); /* cross-Kand scan (Dec 26): the built-in Kand is indexed from the start */
 loadState();
