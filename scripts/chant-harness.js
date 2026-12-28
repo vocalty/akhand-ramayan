@@ -32,6 +32,30 @@
    tapping a cross-Kand hit jumps Kand with the pace carried, J5
    proves the sheet says all 7 Kands, J6 proves a keystroke stays
    cheap).
+   + 9 search-anchored + listening-flow tests A1–A9 (Dec 28: Sandeep
+   decided that searching/jumping to a verse first should anchor
+   Chant Along — 1 word follows tentatively, 2 words lock — and
+   that the listening flow should run BOTH ways: the pace flow
+   keeps flowing through a recogniser dry stretch (F4 rewritten:
+   the old 3 s freeze is gone, the clock now flows on, capped one
+   verse ahead), and Arrow/Space/Page keys manually advance the
+   verse and re-anchor. A1/A2 prove the anchored 1-word tentative
+   and 2-word lock, A3 proves a new search re-anchors, A4 proves a
+   strong 4-word match elsewhere still wins, A5 proves a stale
+   anchor (60 s+) falls back to the global tiers, A6 proves the
+   2-word lock on the next verse, A7 proves the search-first
+   button, A8 proves the flow through a dry stretch, A9 proves
+   manual advance and that the jump sheet keeps its keys).
+   + 6 projector-focus tests K0–K5 (Dec 28: Sandeep will project
+   the laptop screen at the Path — once Chant Along locks, the
+   menus hide on wide screens only, leaving the side Kand list and
+   the verse; K0 proves the hiding CSS lives only inside the wide
+   media query, K1 proves a lock engages focus on a wide screen,
+   K2 proves no focus on a narrow screen or before the first lock,
+   K3 proves Esc brings the menus back first and stopping the mic
+   restores them, K4 proves mouse move / verse tap exit focus
+   without jumping and the next lock re-engages it, K5 proves the
+   Following status pill and the highlighted side Kand list).
    Run: cd scripts && npm install jsdom && node chant-harness.js
    Loads index.html in jsdom, drives window.__chantTest directly — no
    microphone, no browser. Fake clock: the harness sets the flow time
@@ -78,7 +102,10 @@ const KISH = normalizeKand(path.join(DIR, "kands/kishkindha-kand.json"));
    {liveApi} a function (code) => the JSON the /api/live/* GET
    should answer with (missing / ended / live state). Without
    liveApi, /api/live/* falls through to the disk read and rejects,
-   as before — Live Share is never hit for real. */
+   as before — Live Share is never hit for real.
+   {wide: true} makes matchMedia answer the wide-screen query, so
+   projector-focus tests run as a laptop viewport; without it every
+   query answers false, i.e. a phone viewport. */
 function newPage(opts) {
   opts = opts || {};
   const dom = new JSDOM(HTML, {
@@ -87,7 +114,7 @@ function newPage(opts) {
     pretendToBeVisual: true,
     beforeParse(window) {
       window.matchMedia = (q) => ({
-        matches: false, media: q,
+        matches: opts.wide ? /min-width: 900px/.test(q) : false, media: q,
         addListener() {}, removeListener() {},
         addEventListener() {}, removeEventListener() {},
         dispatchEvent() { return false; },
@@ -415,22 +442,27 @@ async function main() {
     const lit = litCounts(document);
     assert(lit.tent > 0, "new verse has tentatively lit words");
   });
-  await test("F4 the flow freezes after ~3s of recognition silence", () => {
+  await test("F4 the flow keeps flowing through a recogniser dry stretch (Dec 28: no 3 s freeze)", () => {
     const { CT, document, dt } = flowSetup();
     tick(CT, T0 + dt + 1000);
     tick(CT, T0 + dt + 2000);
     const before = litCounts(document);
-    tick(CT, T0 + dt + 3000);
-    const atFreeze = litCounts(document);
-    assert(atFreeze.tent > before.tent, "still flowing at 3s (tent " + before.tent + " -> " + atFreeze.tent + ")");
+    /* No results at all past the old 3 s freeze point: the clock
+       must keep lighting / advancing, never freeze. */
     tick(CT, T0 + dt + 4000);
     tick(CT, T0 + dt + 6000);
     const after = litCounts(document);
-    assert(after.tent === atFreeze.tent, "frozen: tent " + atFreeze.tent + " -> " + after.tent);
-    assert(CT.flowFrozen === true, "flowFrozen must be true");
-    /* A result arrives again: the flow unfreezes. */
-    feed(CT, headWords(CT, 9, 4), false, T0 + dt + 6500);
-    assert(CT.flowFrozen === false, "flow must unfreeze on the next result");
+    assert(CT.flowFrozen === false, "flow must never freeze in a dry stretch");
+    assert(CT.flowActive === true, "flow must stay active through the silence");
+    assert(after.tent > before.tent || CT.idx === 10,
+      "clock must keep lighting/advancing past 3 s, tent " + before.tent + " -> " + after.tent + ", idx=" + CT.idx);
+    assert(CT.idx <= 10, "cap: never more than 1 verse ahead of the last verified verse (9), idx=" + CT.idx);
+    /* The next heard words re-verify against the clock verse. */
+    const cur = CT.idx;
+    feed(CT, headWords(CT, cur, 6), false, T0 + dt + 6500);
+    assert(CT.flowActive === true, "flow must stay active after the re-verifying result");
+    assert(CT.flowFrozen === false, "still not frozen");
+    assert(CT.idx === cur, "re-verification must hold the clock verse, idx=" + CT.idx);
   });
   await test("F5 a verifying result re-anchors the clock and corrects drift", () => {
     const { CT, dt, C2 } = flowSetup();
@@ -1202,6 +1234,268 @@ async function main() {
     assert(hits.length > 0 && hits.length <= 200, "common word must return capped hits, got " + hits.length);
     assert(ms < 1000, "search must take < 1 s, took " + ms + " ms");
     console.log("    (J6 all-Kands search for 'राम' took " + ms + " ms, " + hits.length + " hits)");
+  });
+
+  console.log("== Search-anchored chant + listening flow (Dec 28) ==");
+  /* Sandeep, Dec 28: searching / jumping to a verse first should
+     anchor Chant Along — the matcher knows the context, so 1 word
+     follows tentatively and 2 words lock. And the listening flow
+     runs both ways: the pace flow keeps flowing through a
+     recogniser dry stretch, and Arrow/Space/Page keys advance the
+     verse by hand and re-anchor. */
+  function firstContentWords(CT, i, n) {
+    const ws = verseWords(CT, i);
+    const out = [];
+    ws.forEach((w) => { if (out.length < n && !CT.isStopWord(w)) out.push(w); });
+    return out.join(" ");
+  }
+  function singleContentWord(CT, i) { return firstContentWords(CT, i, 1); }
+  /* A content word of verse i that sounds like no content word in
+     verses lo..hi (except i itself) — so a 1-word feed can only
+     match verse i inside that window. */
+  function uniqueWordNear(CT, i, lo, hi) {
+    const ws = verseWords(CT, i);
+    for (const w of ws) {
+      if (CT.isStopWord(w)) continue;
+      let shared = false;
+      for (let j = lo; j <= hi && !shared; j++) {
+        if (j === i) continue;
+        for (const v of verseWords(CT, j)) {
+          if (!CT.isStopWord(v) && CT.wordSim(w, v) > 0) { shared = true; break; }
+        }
+      }
+      if (!shared) return w;
+    }
+    throw new Error("no unique content word in verse " + i + " vs " + lo + "-" + hi);
+  }
+
+  await test("A1 one heard word on the next anchored verse follows tentatively (interim)", () => {
+    const { CT } = newPage();
+    chantAt(CT, 4, CT.VERSES, 58, T0); // anchor = Sundarkand idx 58
+    assert(CT.chantAnchorIdx === 58 && CT.chantAnchorKand === 4,
+      "anchor must be set by entering Chant Along, anchor=" + CT.chantAnchorKand + ":" + CT.chantAnchorIdx);
+    feed(CT, uniqueWordNear(CT, 59, 58, 62), false, T0 + 500); // 1 content word, unique to verse 59
+    assert(CT.idx === 59, "1-word interim must tentatively follow to idx 59, idx=" + CT.idx);
+    assert(CT.chantLiveTentative === true, "the move must be tentative");
+    // A final with just that one word must NOT lock it.
+    feed(CT, uniqueWordNear(CT, 59, 58, 62), true, T0 + 1000);
+    assert(CT.idx === 59, "1-word final must stay on 59, idx=" + CT.idx);
+    assert(CT.chantWordConfirmed === 0, "1 word must never confirm words");
+  });
+
+  await test("A2 two words lock the anchored verse on a final (unanchored needs three)", () => {
+    const { CT, document } = newPage();
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    feed(CT, firstContentWords(CT, 58, 2), true, T0 + 500);
+    assert(CT.idx === 58, "must stay on the anchor verse, idx=" + CT.idx);
+    assert(CT.chantWordConfirmed > 0, "2 anchored words must confirm words on a final");
+    assert(CT.chantConfident === true, "anchored 2-word lock is confident");
+    assert(/locked/.test(lineOf(document)) && /anchored/.test(lineOf(document)),
+      "line must say locked + anchored: " + lineOf(document));
+    assert(CT.flowLocks === 1, "anchored lock counts toward the pace flow, flowLocks=" + CT.flowLocks);
+  });
+
+  await test("A3 a new search re-anchors — the old anchor verse no longer follows", () => {
+    const { CT } = newPage();
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    CT.jumpSearchHit(4, 100); // same-Kand search jump to idx 100
+    assert(CT.idx === 100, "jump must land on 100, idx=" + CT.idx);
+    assert(CT.chantAnchorIdx === 100, "anchor must move to 100, anchor=" + CT.chantAnchorIdx);
+    // A word unique to the OLD anchor verse must not move the page.
+    feed(CT, uniqueWordNear(CT, 58, 100, 104), false, T0 + 500);
+    assert(CT.idx === 100, "old-anchor word must not move the page, idx=" + CT.idx);
+    // A word unique to the next verse follows tentatively.
+    feed(CT, uniqueWordNear(CT, 101, 100, 104), false, T0 + 1000);
+    assert(CT.idx === 101, "new-anchor word must follow to 101, idx=" + CT.idx);
+  });
+
+  await test("A4 a strong 4-word match elsewhere still wins over the anchor", () => {
+    const { CT } = newPage();
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    const anchorPair = firstContentWords(CT, 58, 2);
+    const far = headWords(CT, 98, 8);
+    feed(CT, anchorPair + " " + far, true, T0 + 500);
+    assert(CT.idx === 98, "4-word global match must win, idx=" + CT.idx);
+    assert(CT.chantAnchorIdx === 98, "anchor must move to the winning verse, anchor=" + CT.chantAnchorIdx);
+  });
+
+  await test("A5 a stale anchor (60 s+) falls back to the global 2/3/4 tiers", () => {
+    const { CT } = newPage();
+    chantAt(CT, 4, CT.VERSES, 58, T0); // anchor set at T0
+    feed(CT, firstContentWords(CT, 58, 2), true, T0 + 61000); // 61 s later
+    assert(CT.chantWordConfirmed === 0, "stale anchor must not lock on 2 words");
+    assert(CT.idx === 58, "page must stay, idx=" + CT.idx);
+    feed(CT, singleContentWord(CT, 59), false, T0 + 61500);
+    assert(CT.idx === 58, "stale anchor must not follow on 1 word either, idx=" + CT.idx);
+  });
+
+  await test("A6 two words lock the NEXT verse too when anchored", () => {
+    const { CT } = newPage();
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    feed(CT, firstContentWords(CT, 59, 2), true, T0 + 500);
+    assert(CT.idx === 59, "must advance to 59, idx=" + CT.idx);
+    assert(CT.chantWordConfirmed > 0, "anchored 2-word final must lock the next verse");
+    assert(CT.flowLocks === 1, "flowLocks=" + CT.flowLocks);
+  });
+
+  await test("A7 Chant Along shows 'Start here: search, then chant' and one tap opens the jump sheet", () => {
+    const { CT, document } = newPage();
+    CT.setMode("chant");
+    const btn = document.querySelector("#chantSearchBtn");
+    assert(btn, "chant search button must exist");
+    assert(/Start here: search/.test(btn.textContent),
+      "button must say Start here: search, got: " + btn.textContent);
+    assert(/search first/.test(lineOf(document)),
+      "chant line must say search first: " + lineOf(document));
+    btn.click();
+    assert(document.querySelector("#jumpSheet").hidden === false, "one tap must open the jump sheet");
+  });
+
+  await test("A8 the pace flow keeps flowing through a recogniser dry stretch (no 3 s freeze)", () => {
+    const { CT, document, dt } = flowSetup();
+    tick(CT, T0 + dt + 1000);
+    tick(CT, T0 + dt + 2000);
+    const before = litCounts(document);
+    tick(CT, T0 + dt + 4000);
+    tick(CT, T0 + dt + 6000);
+    const after = litCounts(document);
+    assert(CT.flowFrozen === false, "flow must never freeze in a dry stretch");
+    assert(CT.flowActive === true, "flow must stay active through the silence");
+    assert(after.tent > before.tent || CT.idx === 10,
+      "clock must keep lighting/advancing past 3 s, tent " + before.tent + " -> " + after.tent + ", idx=" + CT.idx);
+    assert(CT.idx <= 10, "cap: never more than 1 verse ahead of the last verified verse (9), idx=" + CT.idx);
+    const cur = CT.idx;
+    feed(CT, headWords(CT, cur, 6), false, T0 + dt + 6500);
+    assert(CT.flowActive === true, "flow must stay active after the re-verifying result");
+    assert(CT.flowFrozen === false, "still not frozen");
+    assert(CT.idx === cur, "re-verification must hold the clock verse, idx=" + CT.idx);
+  });
+
+  await test("A9 ArrowRight advances and re-anchors; the jump sheet keeps its arrows", () => {
+    const { CT, document } = newPage();
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    const key = (k, target) => {
+      const ev = new document.defaultView.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+      (target || document).dispatchEvent(ev);
+    };
+    key("ArrowRight");
+    assert(CT.idx === 59, "ArrowRight must advance, idx=" + CT.idx);
+    assert(CT.chantAnchorIdx === 59, "manual advance must re-anchor, anchor=" + CT.chantAnchorIdx);
+    // One heard word from the next verse follows from the new anchor.
+    feed(CT, uniqueWordNear(CT, 60, 59, 63), false, T0 + 500);
+    assert(CT.idx === 60, "words after a manual advance must follow from there, idx=" + CT.idx);
+    key("ArrowLeft");
+    assert(CT.idx === 59, "ArrowLeft must go back, idx=" + CT.idx);
+    assert(CT.chantAnchorIdx === 59, "going back re-anchors too, anchor=" + CT.chantAnchorIdx);
+    // Jump sheet open: arrows belong to the search box, not the page.
+    document.querySelector("#searchBtn").click();
+    assert(document.querySelector("#jumpSheet").hidden === false, "jump sheet must be open");
+    const input = document.querySelector("#jumpInput");
+    input.focus();
+    key("ArrowRight", input);
+    assert(CT.idx === 59, "ArrowRight in the search box must not advance, idx=" + CT.idx);
+    key(" ", input);
+    assert(CT.idx === 59, "Space in the search box must not advance, idx=" + CT.idx);
+  });
+
+  console.log("== Projector focus mode, wide screens only (Dec 28) ==");
+  /* Sandeep will project the laptop at the Path: once Chant Along
+     locks, the top and bottom menus hide on a wide screen, leaving
+     the side Kand list and the verse, with a Following status pill
+     and larger verses. The phone layout must be untouched. */
+
+  await test("K0 focus-mode CSS lives only inside the wide-screen media query", () => {
+    const style = HTML.slice(HTML.indexOf("<style>"), HTML.indexOf("</style>"));
+    const mq = "@media (min-width:900px) and (pointer:fine)";
+    const mqAt = style.indexOf(mq);
+    assert(mqAt >= 0, "wide media query must exist");
+    const firstFocus = style.indexOf("body.focus-mode");
+    assert(firstFocus > mqAt, "no focus-mode rule may appear before the wide media query");
+    const block = style.slice(mqAt);
+    assert(/body\.focus-mode header/.test(block), "focus CSS must hide the header");
+    assert(/body\.focus-mode \.top-stack/.test(block), "focus CSS must hide the top control bar");
+    assert(/body\.focus-mode \.bottom-stack/.test(block), "focus CSS must hide the bottom menu");
+    assert(/body\.focus-mode \.awadhi\{font-size:38px/.test(block), "focus CSS must enlarge verses to 38px");
+    assert(/body\.focus-mode \.focus-status/.test(block), "focus CSS must show the status pill");
+    assert(/min-width: 900px\) and \(pointer: fine\)/.test(HTML),
+      "JS wide-screen gate must use the same query");
+  });
+
+  await test("K1 a lock engages projector focus on a wide screen", () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    assert(CT.focusLocked === true, "a final lock must latch focus");
+    assert(document.body.classList.contains("focus-mode"), "focus-mode class must be on after the lock");
+    const pill = document.querySelector("#focusStatus");
+    assert(pill.hidden === false, "status pill must be visible in focus");
+    assert(/Following/.test(pill.textContent) && /Sundar Kand/.test(pill.textContent),
+      "pill must name the follow state and Kand, got: " + pill.textContent);
+  });
+
+  await test("K2 no focus on a narrow screen, and none before the first lock", () => {
+    const { CT, document } = newPage(); // narrow: every matchMedia query answers false
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    assert(CT.focusLocked === true, "the lock still latches on narrow — only the hiding is gated");
+    assert(!document.body.classList.contains("focus-mode"), "narrow screen must never enter focus");
+    assert(document.querySelector("#focusStatus").hidden === true, "status pill must stay hidden on narrow");
+    const w = newPage({ wide: true });
+    chantAt(w.CT, 4, w.CT.VERSES, 58, T0); // chanting, no lock yet
+    assert(w.CT.focusLocked === false, "nothing locked yet");
+    assert(!w.document.body.classList.contains("focus-mode"), "chanting without a lock must not hide menus");
+  });
+
+  await test("K3 Esc brings the menus back first, and stopping the mic restores them", () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    assert(document.body.classList.contains("focus-mode"), "focus must be on after the lock");
+    const esc = () => document.dispatchEvent(
+      new document.defaultView.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    esc();
+    assert(!document.body.classList.contains("focus-mode"), "first Esc must bring the menus back");
+    assert(CT.chantMode === true, "first Esc must stay in Chant Along");
+    assert(CT.chantListening === true, "mic must keep listening after the first Esc");
+    esc();
+    assert(CT.chantMode === false, "second Esc must exit Chant Along");
+    assert(!document.body.classList.contains("focus-mode"), "menus must be back after exiting");
+    const p2 = newPage({ wide: true });
+    chantAt(p2.CT, 4, p2.CT.VERSES, 58, T0);
+    lockVerse(p2.CT, 58, T0);
+    assert(p2.document.body.classList.contains("focus-mode"), "focus on in second page");
+    p2.CT.stopChant();
+    assert(!p2.document.body.classList.contains("focus-mode"), "stopChant must restore the menus");
+  });
+
+  await test("K4 mouse move and a verse tap exit focus without jumping; the next lock re-engages it", () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    assert(document.body.classList.contains("focus-mode"), "focus on");
+    document.dispatchEvent(new document.defaultView.MouseEvent("mousemove", { bubbles: true }));
+    assert(!document.body.classList.contains("focus-mode"), "mouse move must bring the menus back");
+    lockVerse(CT, 58, T0 + 5000); // a lock re-engages focus after a manual exit
+    assert(document.body.classList.contains("focus-mode"), "next lock must re-engage focus");
+    const verses = document.querySelectorAll(".verse");
+    verses[61].click();
+    assert(!document.body.classList.contains("focus-mode"), "verse tap must bring the menus back");
+    assert(CT.idx === 58, "verse tap in focus must not jump, idx=" + CT.idx);
+  });
+
+  await test("K5 focus shows Kand + verse status and keeps the side Kand list", () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    const pill = document.querySelector("#focusStatus");
+    assert(pill.hidden === false, "status pill must be visible in focus");
+    assert(/Following/.test(pill.textContent) && /Sundar Kand/.test(pill.textContent),
+      "pill must name the Kand, got: " + pill.textContent);
+    const typeRe = new RegExp(CT.VERSES[58].type.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    assert(typeRe.test(pill.textContent), "pill must name the verse, got: " + pill.textContent);
+    const side = document.querySelectorAll("#sideKands .side-kand");
+    assert(side.length === 7, "side Kand list must have 7 entries");
+    assert(side[4].classList.contains("active"), "current Kand (Sundar) must be highlighted in the side list");
   });
 
   const failed = results.filter((r) => !r.ok);
