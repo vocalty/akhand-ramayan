@@ -25,6 +25,13 @@
    background preload warms all 7 Kands, X1/X2 jump across Kands
    both ways, X3 blocks 2/3-word jumps, X4 proves the pace flow
    engages on the new Kand after a cross-Kand lock).
+   + 6 typed-search tests J1–J6 (Dec 28: Sandeep decided the jump
+   box should search all 7 Kands too — it only searched the Kand on
+   screen; J1/J2 prove a number and a phrase find hits across Kands,
+   J3 proves a Kand-name prefix still scopes to that Kand, J4 proves
+   tapping a cross-Kand hit jumps Kand with the pace carried, J5
+   proves the sheet says all 7 Kands, J6 proves a keystroke stays
+   cheap).
    Run: cd scripts && npm install jsdom && node chant-harness.js
    Loads index.html in jsdom, drives window.__chantTest directly — no
    microphone, no browser. Fake clock: the harness sets the flow time
@@ -1099,6 +1106,102 @@ async function main() {
     const lit = litCounts(document);
     assert(lit.tent > 0, "clock must light words on the new verse, lit=" + JSON.stringify(lit));
     assert(CT.idx === 8, "clock must not move the verse yet, idx=" + CT.idx);
+  });
+
+  console.log("== Typed search, all 7 Kands (Dec 28): the jump box only searched the Kand on screen ==");
+  /* Sandeep decided Dec 28 the typed search / jump box should cover
+     all 7 Kands too, like chant matching since Dec 26. A number or a
+     phrase must find hits in every Kand, a Kand-name prefix still
+     scopes to that Kand, and tapping a cross-Kand hit jumps Kand the
+     way chant matching does (applyKandData, pace carried). */
+  function jumpRows(document) {
+    return Array.from(document.querySelectorAll("#jumpList .saved-row"))
+      .map((b) => b.querySelector("b").textContent);
+  }
+
+  await test("J1 'Doha 10' finds the verse in every Kand, not just the one on screen", async () => {
+    const { CT, document } = newPage();
+    await CT.preloadAllKands();
+    const hits = CT.searchAllKands("10");
+    const kands = [...new Set(hits.map((h) => h.kand))];
+    assert(kands.length >= 5, "Doha 10 must be found in at least 5 Kands, got " + kands.join(","));
+    for (const k of [0, 3, 4]) assert(kands.includes(k), "Kand " + k + " must have a Doha 10 hit");
+    CT.renderJumpList("10");
+    const rows = jumpRows(document);
+    assert(rows.length > 0, "jump list must show rows for '10'");
+    assert(rows.some((r) => r.indexOf("Bal Kand") === 0), "rows must include Bal Kand");
+    assert(rows.some((r) => r.indexOf("Kishkindha Kand") === 0), "rows must include Kishkindha Kand");
+  });
+
+  await test("J2 Kishkindha words found from Sundarkand (Sandeep's live case, typed)", async () => {
+    const { CT, document } = newPage();
+    await CT.preloadAllKands();
+    const hits = CT.searchAllKands("कठिन भूमि कोमल पद");
+    assert(hits.some((h) => h.kand === 3 && h.verse === 7),
+      "must find Kishkindha Chaupai 1, got " + JSON.stringify(hits.slice(0, 5)));
+    CT.renderJumpList("कठिन भूमि कोमल पद");
+    const rows = jumpRows(document);
+    assert(rows.some((r) => r.indexOf("Kishkindha Kand · Chaupai 1") === 0),
+      "row must be Kishkindha Chaupai 1, rows=" + JSON.stringify(rows));
+  });
+
+  await test("J3 a Kand name scopes the search to that Kand only", async () => {
+    const { CT, document } = newPage();
+    await CT.preloadAllKands();
+    CT.renderJumpList("bal kand 10");
+    let rows = jumpRows(document);
+    assert(rows.length > 0, "Bal-scoped search must return rows");
+    assert(rows.every((r) => r.indexOf("Bal Kand") === 0),
+      "every row must be Bal Kand, got " + JSON.stringify(rows.slice(0, 3)));
+    assert(/Search in Bal Kand only/.test(document.querySelector("#jumpScope").textContent),
+      "scope must say Bal Kand only, got: " + document.querySelector("#jumpScope").textContent);
+    CT.renderJumpList("kishkindha 1");
+    rows = jumpRows(document);
+    assert(rows.length > 0, "Kishkindha-scoped search must return rows");
+    assert(rows.every((r) => r.indexOf("Kishkindha Kand") === 0),
+      "every row must be Kishkindha Kand, got " + JSON.stringify(rows.slice(0, 3)));
+  });
+
+  await test("J4 tapping a cross-Kand hit jumps Kand with the pace carried", async () => {
+    const { CT, document } = newPage();
+    await CT.cacheKand(3); // warm Kishkindha quietly — no Kand switch, so CT.VERSES stays Sundarkand
+    chantAt(CT, 4, CT.VERSES, 58, T0); // parked at Sundarkand Chaupai 59
+    lockVerse(CT, 58, T0); // lock SK-059: first lock, pace not measured yet
+    lockVerse(CT, 59, T0 + 4000); // lock SK-060: second final, pace measured ~2 wps
+    assert(CT.flowPace > 0, "pace must be measured before the tap, flowPace=" + CT.flowPace);
+    CT.renderJumpList("कठिन भूमि");
+    const btns = Array.from(document.querySelectorAll("#jumpList .saved-row"));
+    const kk = btns.find((b) => b.querySelector("b").textContent.indexOf("Kishkindha Kand") === 0);
+    assert(kk, "jump list must offer a Kishkindha hit for 'कठिन भूमि'");
+    kk.click();
+    await sleep(100); // pickKand resolves (disk fetch in the lab)
+    assert(CT.currentKand === 3, "tap must jump to Kishkindha, kand=" + CT.currentKand);
+    assert(CT.idx === 7, "tap must land on Kishkindha Chaupai 1, idx=" + CT.idx);
+    assert(CT.flowPace > 0, "pace must carry across the search jump, flowPace=" + CT.flowPace);
+    approx(CT.flowPace, 2, 0.1, "carried pace should be ~2 wps");
+    assert(CT.flowLocks === 0, "the jump resets the lock count for the fresh run, flowLocks=" + CT.flowLocks);
+    assert(CT.flowFrozen === false, "flow must not be frozen after the jump");
+  });
+
+  await test("J5 the jump sheet says it searches all 7 Kands", async () => {
+    const { CT, document } = newPage();
+    CT.renderJumpList("");
+    assert(document.querySelector("#jumpInput").placeholder.indexOf("Search all 7 Kands") === 0,
+      "placeholder must say all 7 Kands, got: " + document.querySelector("#jumpInput").placeholder);
+    const scope = document.querySelector("#jumpScope").textContent;
+    assert(/Search all 7 Kands/.test(scope), "scope must say all 7 Kands, got: " + scope);
+    assert(!/only/.test(scope), "unscoped scope must not say 'only', got: " + scope);
+  });
+
+  await test("J6 all-Kands text search stays cheap on a phone (one keystroke < 1 s in the lab)", async () => {
+    const { CT } = newPage();
+    await CT.preloadAllKands();
+    const t0 = Date.now();
+    const hits = CT.searchAllKands("राम");
+    const ms = Date.now() - t0;
+    assert(hits.length > 0 && hits.length <= 200, "common word must return capped hits, got " + hits.length);
+    assert(ms < 1000, "search must take < 1 s, took " + ms + " ms");
+    console.log("    (J6 all-Kands search for 'राम' took " + ms + " ms, " + hits.length + " hits)");
   });
 
   const failed = results.filter((r) => !r.ok);
