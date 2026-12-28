@@ -32,6 +32,14 @@
    tapping a cross-Kand hit jumps Kand with the pace carried, J5
    proves the sheet says all 7 Kands, J6 proves a keystroke stays
    cheap).
+   + 4 browse-cap tests J7–J10 (Dec 28: Sandeep typed "sundar kand
+   chaupai" live and the sheet stopped at Chaupai 9 — it only ever
+   showed the first 40 of a 200-capped hit list; J7 proves
+   "sundar kand chaupai 17" returns only Chaupai 17 in Sundar,
+   J8 proves "chaupai 17" finds it across all 7 Kands, J9 proves a
+   broad "chaupai" pages past 40 with "Show more" until Chaupai 17
+   appears, J10 proves "doha 10" is exact while a bare "10" still
+   matches any type numbered 10).
    + 9 search-anchored + listening-flow tests A1–A9 (Dec 28: Sandeep
    decided that searching/jumping to a verse first should anchor
    Chant Along — 1 word follows tentatively, 2 words lock — and
@@ -433,10 +441,13 @@ async function main() {
       const now = T0 + dt + t;
       if (t % 2000 === 0) feed(CT, "राम राम", false, now); // non-matching result: resets the silence clock only
       tick(CT, now);
-      if (CT.idx === i + 2 && advancedAt < 0) advancedAt = t;
+      if (CT.idx >= i + 2 && advancedAt < 0) advancedAt = t;
     }
     assert(advancedAt >= 0, "verse never advanced on the clock");
-    assert(CT.idx === i + 2, "idx=" + CT.idx + " want " + (i + 2));
+    /* Dec 28: the cap is 3 verses ahead now (was 1), so in 20 s at
+       2 wps the clock reaches verse i+3 (19-word verse 9 ends at
+       ~5.5 s, 20-word verse 10 at ~15.5 s), not just i+2. */
+    assert(CT.idx === i + 3, "idx=" + CT.idx + " want " + (i + 3));
     assert(CT.flowActive === true, "flow still active after the clock advance");
     assert(CT.flowLastVerified === i + 1, "advance was tentative, last verified stays " + (i + 1));
     const lit = litCounts(document);
@@ -456,7 +467,7 @@ async function main() {
     assert(CT.flowActive === true, "flow must stay active through the silence");
     assert(after.tent > before.tent || CT.idx === 10,
       "clock must keep lighting/advancing past 3 s, tent " + before.tent + " -> " + after.tent + ", idx=" + CT.idx);
-    assert(CT.idx <= 10, "cap: never more than 1 verse ahead of the last verified verse (9), idx=" + CT.idx);
+    assert(CT.idx <= 12, "cap: never more than 3 verses ahead of the last verified verse (9), idx=" + CT.idx);
     /* The next heard words re-verify against the clock verse. */
     const cur = CT.idx;
     feed(CT, headWords(CT, cur, 6), false, T0 + dt + 6500);
@@ -479,21 +490,27 @@ async function main() {
     tick(CT, T0 + dt + 3500);
     assert(CT.flowPredicted > expected, "clock flows forward again from the re-anchored position");
   });
-  await test("F6 a wrong-verse verification snaps back and stops the flow", () => {
+  await test("F6 a jump 3 verses ahead fast-forwards the flow instead of stopping it (Dec 28)", () => {
     const { CT, document, dt, i } = flowSetup();
     feed(CT, headWords(CT, i + 3, 12), true, T0 + dt + 1000);
     assert(CT.idx === i + 3, "matcher snapped to the jump verse, idx=" + CT.idx);
-    assert(CT.flowActive === false, "flow must stop on a wrong-verse verification");
-    assert(CT.flowLocks === 1, "the jump lock is the first fresh lock, flowLocks=" + CT.flowLocks);
+    /* Dec 28 video fix: a result ahead of the clock is the
+       recogniser catching up late, not a reason to stop — the flow
+       fast-forwards to the jump verse and keeps flowing. The old
+       behaviour (stop + 2 fresh locks) was the stall. */
+    assert(CT.flowActive === true, "flow must stay active after the jump");
+    assert(CT.flowDisabled === false, "no disable latch any more");
+    assert(CT.flowLastVerified === i + 3, "clock fast-forwarded to the jump verse, flowLastVerified=" + CT.flowLastVerified);
+    assert(CT.flowLocks === 3, "the jump lock counts, flowLocks=" + CT.flowLocks);
     const before = litCounts(document);
     tick(CT, T0 + dt + 2000);
     tick(CT, T0 + dt + 3000);
-    assert(CT.idx === i + 3, "no clock advance after the stop, idx=" + CT.idx);
+    assert(CT.idx === i + 3, "clock still on the jump verse 2 s later, idx=" + CT.idx);
     const after = litCounts(document);
-    assert(after.tent === before.tent && after.sung === before.sung,
-      "no clock lighting after the stop (tent " + before.tent + " -> " + after.tent + ")");
+    assert(after.tent > before.tent, "clock keeps lighting after the fast-forward (tent " + before.tent + " -> " + after.tent + ")");
+    assert(CT.flowActive === true, "flow still active after the ticks");
   });
-  await test("F7 the flow never gets more than 1 verse ahead of the last verified verse", () => {
+  await test("F7 the flow never gets more than 3 verses ahead of the last verified verse (Dec 28)", () => {
     const { CT, document, dt, i } = flowSetup();
     let maxIdx = i + 1;
     for (let t = 0; t <= 40000; t += 100) {
@@ -502,8 +519,10 @@ async function main() {
       tick(CT, now);
       if (CT.idx > maxIdx) maxIdx = CT.idx;
     }
-    assert(maxIdx === i + 2, "max idx reached=" + maxIdx + " want " + (i + 2));
-    assert(CT.idx === i + 2, "idx=" + CT.idx + " want " + (i + 2));
+    /* Dec 28: the cap is 3 verses ahead (was 1) — in 40 s at 2 wps
+       the clock reaches i+4 (19+20+21 words ≈ 30 s) and holds there. */
+    assert(maxIdx === i + 4, "max idx reached=" + maxIdx + " want " + (i + 4));
+    assert(CT.idx === i + 4, "idx=" + CT.idx + " want " + (i + 4));
     assert(CT.flowActive === true, "flow still active (capped, not stopped)");
     assert(CT.flowLastVerified === i + 1, "last verified stays " + (i + 1));
     const lit = litCounts(document);
@@ -531,6 +550,158 @@ async function main() {
     assert(CT.flowActive === true, "flow still active after the verifying result");
     assert(CT.flowFrozen === false, "not frozen");
     void C2;
+  });
+
+  console.log("== Pace flow continuation + local window (Dec 28) ==");
+  /* Sandeep's Dec 28 video (45 s, Sundarkand Chaupai 17, audio on
+     the laptop itself): the recogniser delivered the words 10–15 s
+     late, the flow stopped on the late results (disagreement stop
+     + disable latch + the tick killing it when the matcher moved)
+     and the screen sat on verse 2/3 while the audio went on to
+     verses 4 and 5. These tests replay that shape in the lab: lock
+     Chaupai 17, feed late behind-verses, go silent, and assert the
+     flow never stops, never rewinds, and keeps advancing on pace —
+     the whole current verse shown as current throughout. After a
+     lock the matcher also stays inside a small local window
+     (locked verse + next ~4, same Kand): a 1–2 word match there
+     confirms, a far-away same-word match cannot pull it away, and
+     only a sustained local failure re-opens the whole-book search. */
+  function activeText(document) {
+    const a = document.querySelector(".verse.active .awadhi");
+    return a ? a.textContent : "";
+  }
+
+  await test("Y1 Dec 28 video case: late behind-results do not stop or stall the flow", () => {
+    const { CT, document } = newPage();
+    chantAt(CT, 4, CT.VERSES, 101, T0); // SK-102, the video's verse 2
+    lockVerse(CT, 101, T0);
+    lockVerse(CT, 102, T0 + 4000); // SK-103, the video's verse 3 — flow active, pace 2 wps
+    assert(CT.flowActive === true, "flow must be active after 2 locks");
+    tick(CT, T0 + 10000); // clock advances 102 -> 103 on pace (~9.5 s)
+    assert(CT.idx >= 103, "clock must have advanced past 102, idx=" + CT.idx);
+    /* Late final for verse 102 arrives while the clock is on 103 —
+       the exact stall trigger in the video: the old code stopped
+       the flow here (disagreement) and never came back. */
+    feed(CT, headWords(CT, 102, 8), true, T0 + 10000);
+    assert(CT.flowActive === true, "a late behind-result must not stop the flow");
+    assert(CT.flowDisabled === false, "no disable latch");
+    assert(CT.idx >= 102, "screen must not rewind before 102, idx=" + CT.idx);
+    /* Silence: the clock must keep advancing on pace, not sit. */
+    for (let t = 11000; t <= 30000; t += 1000) tick(CT, T0 + t);
+    assert(CT.flowActive === true, "flow must stay active through the silence");
+    assert(CT.idx >= 104, "clock must have advanced past 103 on pace, idx=" + CT.idx);
+    assert(CT.idx <= 105, "cap: never more than 3 ahead of the last verified verse (102), idx=" + CT.idx);
+    /* A later strong match re-verifies rather than stalling. */
+    feed(CT, headWords(CT, 104, 8), true, T0 + 31000);
+    assert(CT.flowActive === true, "re-verification must keep the flow active");
+    assert(CT.idx >= 104, "idx=" + CT.idx + " want >= 104");
+    for (let t = 32000; t <= 45000; t += 1000) tick(CT, T0 + t);
+    assert(CT.flowActive === true, "flow must stay active to the end");
+    assert(CT.flowDisabled === false, "still no disable latch");
+    assert(CT.idx >= 105, "clock must have advanced through the silence, idx=" + CT.idx);
+    const at = activeText(document);
+    assert(at.indexOf(CT.VERSES[CT.idx].awadhi.slice(0, 8)) === 0,
+      "the whole current verse must be shown as current, active=" + at.slice(0, 30));
+  });
+
+  await test("Y2 garbled finals do not stall the flow — it advances to the cap and holds", () => {
+    const { CT, document, dt } = flowSetup();
+    /* Garbled finals (words that match no verse) every 2 s, while
+       the clock runs — the Dec 28 video had garbled late words too. */
+    for (let t = 6000; t <= 10000; t += 2000) {
+      feed(CT, "कलम किताब मेज़ कुर्सी", true, T0 + dt + t);
+      tick(CT, T0 + dt + t);
+    }
+    assert(CT.flowActive === true, "garbled finals must not stop the flow");
+    assert(CT.flowDisabled === false, "no disable latch");
+    for (let t = 11000; t <= 45000; t += 1000) tick(CT, T0 + dt + t);
+    assert(CT.flowActive === true, "flow must stay active through the garbled stretch");
+    assert(CT.idx >= 11 && CT.idx <= 12, "clock must have advanced toward the cap, idx=" + CT.idx);
+    assert(CT.flowLastVerified === 9, "nothing verified the cap verse, flowLastVerified=" + CT.flowLastVerified);
+    void document;
+  });
+
+  await test("Y3 the flow survives a recogniser restart and a 60 s silence, then re-verifies", () => {
+    const { CT, dt } = flowSetup();
+    CT.teardownRecognition(); // what the ~60s onend restart does to the old recogniser
+    assert(CT.flowActive === true, "flow still active after the teardown");
+    assert(CT.flowPace > 0, "pace survives the restart, flowPace=" + CT.flowPace);
+    for (let t = 1000; t <= 60000; t += 1000) tick(CT, T0 + dt + t);
+    assert(CT.flowActive === true, "flow must stay active through the 60 s silence");
+    assert(CT.idx === 12, "clock must have advanced to the 3-ahead cap in 60 s, idx=" + CT.idx);
+    assert(CT.flowLastVerified === 9, "nothing verified while silent, flowLastVerified=" + CT.flowLastVerified);
+    /* A late final for the clock verse re-verifies instead of stalling. */
+    feed(CT, headWords(CT, 12, 8), true, T0 + dt + 60000);
+    assert(CT.flowActive === true, "re-verification must keep the flow active");
+    assert(CT.idx === 12, "idx=" + CT.idx + " want 12");
+    assert(CT.flowLastVerified === 12, "the late final verifies the clock verse, flowLastVerified=" + CT.flowLastVerified);
+    assert(CT.flowPace > 0, "pace still measured after the restart");
+  });
+
+  await test("Y4 when the pace flow advances, the whole verse is shown as current", () => {
+    const { CT, document, dt, i } = flowSetup();
+    let t = 0;
+    while (CT.idx === i + 1 && t <= 20000) { t += 100; tick(CT, T0 + dt + t); }
+    assert(CT.idx === i + 2, "clock must have advanced to verse " + (i + 2) + ", idx=" + CT.idx);
+    tick(CT, T0 + dt + t + 500); // half a second in, so words are lighting
+    const a = document.querySelector(".verse.active");
+    assert(a, "a verse must be marked current");
+    const at = activeText(document);
+    assert(at.indexOf(CT.VERSES[i + 2].awadhi.slice(0, 8)) === 0,
+      "the whole new verse must be the current one, active=" + at.slice(0, 30));
+    const lit = litCounts(document);
+    assert(lit.tent > 0, "words inside the current verse light progressively, tent=" + lit.tent);
+    assert(lit.sung === 0, "the new verse is tentative, not confirmed — sung=" + lit.sung);
+    assert(CT.chantLiveTentative === true, "the clock advance is tentative");
+  });
+
+  await test("Z1 after a lock, a 1–2 word match to the next verse in the window advances the flow", () => {
+    const { CT } = newPage();
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    assert(CT.localWindow === true, "the lock engages the local window");
+    /* One word unique to the next verse follows tentatively (interim). */
+    feed(CT, uniqueWordNear(CT, 59, 58, 62), false, T0 + 500);
+    assert(CT.idx === 59, "1-word interim must tentatively follow to idx 59, idx=" + CT.idx);
+    assert(CT.chantLiveTentative === true, "the move must be tentative");
+    /* Two words lock it on a final — inside the window 2 words confirm. */
+    feed(CT, firstContentWords(CT, 59, 2), true, T0 + 1000);
+    assert(CT.idx === 59, "must stay on 59, idx=" + CT.idx);
+    assert(CT.chantWordConfirmed > 0, "2 anchored words must confirm words on a final");
+    assert(CT.localWindow === true, "the lock keeps the local window engaged");
+    assert(CT.localFails === 0, "a local hit resets the failure count");
+  });
+
+  await test("Z2 a same-word match to a far-away verse does NOT pull the flow away", () => {
+    const { CT } = newPage();
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    assert(CT.localWindow === true, "the lock engages the local window");
+    /* 8 words from a verse 40 verses away, as one final: the
+       whole-book search is off, so the page must stay in the window. */
+    feed(CT, headWords(CT, 98, 8), true, T0 + 500);
+    assert(CT.currentKand === 4, "must stay in Sundarkand, kand=" + CT.currentKand);
+    assert(CT.idx !== 98, "must not jump to verse 98, idx=" + CT.idx);
+    assert(CT.idx <= 62, "must stay inside the locked window (58–62), idx=" + CT.idx);
+    assert(CT.localWindow === true, "one far match must not re-open the whole-book search");
+  });
+
+  await test("Z3 a sustained local failure re-opens the whole-book search", () => {
+    const { CT } = newPage();
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    assert(CT.localWindow === true, "the lock engages the local window");
+    feed(CT, headWords(CT, 98, 8), true, T0 + 4000);
+    assert(CT.idx === 58, "1st far feed must not move, idx=" + CT.idx);
+    feed(CT, headWords(CT, 98, 8), true, T0 + 8000);
+    assert(CT.idx === 58, "2nd far feed must not move, idx=" + CT.idx);
+    feed(CT, headWords(CT, 98, 8), true, T0 + 12000);
+    assert(CT.idx === 58, "3rd far feed must not move, idx=" + CT.idx);
+    assert(CT.localFails === 3, "3 consecutive finals with no local match, localFails=" + CT.localFails);
+    feed(CT, headWords(CT, 98, 8), true, T0 + 16000);
+    assert(CT.idx === 98, "after the sustained failure the global scan must find verse 98, idx=" + CT.idx);
+    assert(CT.localWindow === true, "the new lock re-engages the local window there");
+    assert(CT.localFails === 0, "the lock resets the failure count");
   });
 
   console.log("== Dec 24 live-audio fixes (Sandeep's sample test) ==");
@@ -1113,12 +1284,24 @@ async function main() {
     lockVerse(CT, 58, T0); // lock SK-059: flowLocks=1, flow not active yet
     assert(CT.flowLocks === 1, "one lock so far, flowLocks=" + CT.flowLocks);
     assert(CT.flowActive === false, "flow must not start after 1 lock");
+    assert(CT.localWindow === true, "the lock engages the local window");
     // Cross-Kand jump + lock on Kishkindha Chaupai 1 (head-8 as one
     // final: lab probe — max local Sundarkand run on it is 2, so the
-    // cross scan fires and KK-008 scores 8).
+    // cross scan fires and KK-008 scores 8). Dec 28 local-window
+    // rule: after a lock the whole-book search is off, so one
+    // cross-Kand feed must NOT jump — the window only re-opens
+    // after a sustained local failure (3 finals with no local match).
     const kk7head = CT.normWords(KISH[7].awadhi).slice(0, 8).join(" ");
     feed(CT, kk7head, true, T0 + 4000);
-    assert(CT.currentKand === 3, "must jump to Kishkindha, kand=" + CT.currentKand);
+    assert(CT.currentKand === 4, "1st cross-Kand feed must not jump while the local window holds, kand=" + CT.currentKand);
+    assert(CT.idx === 58, "still on SK-059 after the 1st feed, idx=" + CT.idx);
+    feed(CT, kk7head, true, T0 + 8000);
+    assert(CT.currentKand === 4, "2nd cross-Kand feed must not jump either, kand=" + CT.currentKand);
+    feed(CT, kk7head, true, T0 + 12000);
+    assert(CT.currentKand === 4, "3rd cross-Kand feed must not jump either, kand=" + CT.currentKand);
+    assert(CT.localFails === 3, "3 consecutive finals with no local match, localFails=" + CT.localFails);
+    feed(CT, kk7head, true, T0 + 16000);
+    assert(CT.currentKand === 3, "after the sustained failure the window re-opens and the jump fires, kand=" + CT.currentKand);
     assert(CT.idx === 7, "must lock KK-008, idx=" + CT.idx);
     assert(CT.flowLocks === 1, "jump lock is the first of the fresh run, flowLocks=" + CT.flowLocks);
     assert(CT.flowActive === false, "flow needs one more lock after the jump");
@@ -1231,9 +1414,103 @@ async function main() {
     const t0 = Date.now();
     const hits = CT.searchAllKands("राम");
     const ms = Date.now() - t0;
-    assert(hits.length > 0 && hits.length <= 200, "common word must return capped hits, got " + hits.length);
+    /* Dec 28 (browse-cap fix): collection is uncapped now — the
+       old 200 cap hid verses a broad query could never reach — so
+       a common word returns far more than 200 hits; the sheet
+       pages them 40 at a time instead. */
+    assert(hits.length > 200, "common word must return uncapped hits now, got " + hits.length);
     assert(ms < 1000, "search must take < 1 s, took " + ms + " ms");
     console.log("    (J6 all-Kands search for 'राम' took " + ms + " ms, " + hits.length + " hits)");
+  });
+
+  await test("J7 'sundar kand chaupai 17' returns only Chaupai 17 in Sundar Kand (Sandeep's live case)", async () => {
+    const { CT, document } = newPage();
+    await CT.preloadAllKands();
+    const hits = CT.searchAllKands("chaupai 17", 4);
+    assert(hits.length === 5, "Sundar Chaupai 17 must be exactly 5 verses (SK-101..105), got " + hits.length);
+    assert(CT.kandVerse(hits[0].kand, hits[0].verse).id === "SK-101",
+      "first hit must be SK-101, got " + CT.kandVerse(hits[0].kand, hits[0].verse).id);
+    assert(hits.every((h) => CT.kandVerse(h.kand, h.verse).type === "Chaupai 17"),
+      "every hit must be Chaupai 17, got " + JSON.stringify(hits.map((h) => CT.kandVerse(h.kand, h.verse).type)));
+    CT.renderJumpList("sundar kand chaupai 17");
+    const rows = jumpRows(document);
+    assert(rows.length === 5, "sheet must show exactly the 5 Chaupai 17 rows, got " + rows.length);
+    assert(rows.every((r) => r.indexOf("Sundar Kand · Chaupai 17") === 0),
+      "every row must be Sundar Kand · Chaupai 17, got " + JSON.stringify(rows));
+    assert(CT.kandVerse(hits[0].kand, hits[0].verse).awadhi.indexOf("मन संतोष") === 0,
+      "first hit must be 'मन संतोष…', got " + CT.kandVerse(hits[0].kand, hits[0].verse).awadhi.slice(0, 30));
+    const scope = document.querySelector("#jumpScope").textContent;
+    assert(/Search in Sundar Kand only/.test(scope), "scope must say Sundar Kand only, got: " + scope);
+    assert(/5 results — showing 5/.test(scope), "scope must say 5 results, showing 5, got: " + scope);
+  });
+
+  await test("J8 'chaupai 17' without a prefix returns Chaupai 17 across Kands", async () => {
+    const { CT, document } = newPage();
+    await CT.preloadAllKands();
+    const hits = CT.searchAllKands("chaupai 17");
+    assert(hits.length === 36, "Chaupai 17 must be 36 verses across all 7 Kands, got " + hits.length);
+    assert(hits.every((h) => CT.kandVerse(h.kand, h.verse).type === "Chaupai 17"),
+      "every hit must be Chaupai 17");
+    const kands = [...new Set(hits.map((h) => h.kand))];
+    assert(kands.length === 7, "Chaupai 17 must be found in all 7 Kands, got " + kands.join(","));
+    CT.renderJumpList("chaupai 17");
+    const rows = jumpRows(document);
+    assert(rows.length === 36, "sheet must show all 36 Chaupai 17 rows on one page, got " + rows.length);
+    assert(rows.every((r) => r.indexOf("Chaupai 17") !== -1 && r.indexOf("Chaupai 1 ") === -1),
+      "every row must be a Chaupai 17, got " + JSON.stringify(rows.slice(0, 3)));
+  });
+
+  await test("J9 a broad query pages past 40: 'Show more' reaches Chaupai 17", async () => {
+    const { CT, document } = newPage();
+    await CT.preloadAllKands();
+    CT.renderJumpList("chaupai");
+    let rows = jumpRows(document);
+    assert(rows.length === 40, "first page must show 40 rows, got " + rows.length);
+    let scope = document.querySelector("#jumpScope").textContent;
+    assert(/showing 40/.test(scope), "scope must say showing 40, got: " + scope);
+    assert(scope.indexOf(CT.jumpHits.length + " results") !== -1,
+      "scope must show the full hit count (" + CT.jumpHits.length + "), got: " + scope);
+    assert(CT.jumpHits.length > 4000, "broad 'chaupai' must match thousands of verses, got " + CT.jumpHits.length);
+    let more = document.querySelector("#jumpList .jump-more-btn");
+    assert(more, "a Show more button must be present");
+    assert(more.textContent.indexOf("40 of") !== -1, "button must say 40 of N, got: " + more.textContent);
+    let found = false, clicks = 0;
+    while (clicks < 20 && !found) {
+      more = document.querySelector("#jumpList .jump-more-btn");
+      if (!more) break;
+      more.click(); clicks++;
+      rows = jumpRows(document);
+      found = rows.some((r) => r.indexOf("Chaupai 17") !== -1);
+    }
+    assert(found, "paging must reach a Chaupai 17 row within 20 clicks, rows=" + rows.length);
+    assert(rows.length > 40, "paging must grow the list past 40, got " + rows.length);
+    scope = document.querySelector("#jumpScope").textContent;
+    assert(new RegExp("showing " + rows.length).test(scope),
+      "scope must track the shown count, got: " + scope);
+  });
+
+  await test("J10 'doha 10' is exact, and a bare number still matches any type numbered 10", async () => {
+    const { CT, document } = newPage();
+    await CT.preloadAllKands();
+    const hits = CT.searchAllKands("doha 10");
+    assert(hits.length === 9, "Doha 10 must be 9 verses across all 7 Kands, got " + hits.length);
+    /* Display types include the doha_label variants "Doha 10क/10ख"
+       (Bal + Uttar) — those ARE Doha 10 verses, so the match is
+       "Doha 10" plus an optional Devanagari suffix letter, never
+       "Doha 101" or "Doha 109". */
+    assert(hits.every((h) => /^Doha 10[कखगघ]?$/.test(CT.kandVerse(h.kand, h.verse).type)),
+      "every hit must be Doha 10 (or a 10क/10ख variant), got " + JSON.stringify(hits.map((h) => CT.kandVerse(h.kand, h.verse).type)));
+    CT.renderJumpList("doha 10");
+    const rows = jumpRows(document);
+    assert(rows.length === 9, "sheet must show exactly the 9 Doha 10 rows, got " + rows.length);
+    assert(rows.every((r) => r.indexOf("Doha 10") !== -1),
+      "every row must be a Doha 10, got " + JSON.stringify(rows.slice(0, 3)));
+    const numHits = CT.searchAllKands("10");
+    assert(numHits.length > hits.length, "bare '10' must match more than just Doha 10, got " + numHits.length);
+    assert(numHits.some((h) => CT.kandVerse(h.kand, h.verse).type === "Chaupai 10"),
+      "bare '10' must still find Chaupai 10");
+    assert(numHits.some((h) => CT.kandVerse(h.kand, h.verse).type === "Doha 10"),
+      "bare '10' must still find Doha 10");
   });
 
   console.log("== Search-anchored chant + listening flow (Dec 28) ==");
@@ -1363,7 +1640,7 @@ async function main() {
     assert(CT.flowActive === true, "flow must stay active through the silence");
     assert(after.tent > before.tent || CT.idx === 10,
       "clock must keep lighting/advancing past 3 s, tent " + before.tent + " -> " + after.tent + ", idx=" + CT.idx);
-    assert(CT.idx <= 10, "cap: never more than 1 verse ahead of the last verified verse (9), idx=" + CT.idx);
+    assert(CT.idx <= 12, "cap: never more than 3 verses ahead of the last verified verse (9), idx=" + CT.idx);
     const cur = CT.idx;
     feed(CT, headWords(CT, cur, 6), false, T0 + dt + 6500);
     assert(CT.flowActive === true, "flow must stay active after the re-verifying result");
