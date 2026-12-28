@@ -63,7 +63,10 @@
    K3 proves Esc brings the menus back first and stopping the mic
    restores them, K4 proves mouse move / verse tap exit focus
    without jumping and the next lock re-engages it, K5 proves the
-   Following status pill and the highlighted side Kand list).
+   Following status pill and the highlighted side Kand list, K6
+   proves the Kand progress row stays visible AND live in focus
+   mode (Dec 28: it is exempt from the fade, which targets the
+   bottom stack's parts instead of the stack itself).
    + 6 smooth-following tests M0–M3, M5–M6 (Dec 28: Sandeep's
    retest video matched perfectly but the screen was rough and
    jumpy — every advance snapped, a 700 ms re-check fired a second
@@ -1808,7 +1811,11 @@ async function main() {
   /* Sandeep will project the laptop at the Path: once Chant Along
      locks, the top and bottom menus hide on a wide screen, leaving
      the side Kand list and the verse, with a Following status pill
-     and larger verses. The phone layout must be untouched. */
+     and the SAME verse type size as every other verse (Dec 28:
+     the 38px focus enlargement and the 1.35x active-verse
+     enlargement were removed — changing the font size on advance
+     or on focus was distracting and reflowed the layout). The
+     phone layout must be untouched. */
 
   await test("K0 focus-mode CSS lives only inside the wide-screen media query", () => {
     const style = HTML.slice(HTML.indexOf("<style>"), HTML.indexOf("</style>"));
@@ -1822,9 +1829,13 @@ async function main() {
     assert(/body\.focus-mode header[^}]*visibility:hidden/.test(block), "focus CSS must hide the header with visibility:hidden");
     assert(!/body\.focus-mode header[^}]*display:none/.test(block), "focus hiding must be a fade, never display:none (that jumps the layout)");
     assert(/body\.focus-mode \.top-stack/.test(block), "focus CSS must hide the top control bar");
-    assert(/body\.focus-mode \.bottom-stack/.test(block), "focus CSS must hide the bottom menu");
+    assert(/body\.focus-mode \.player-in>\*:not\(\.kand-progress\)[^}]*opacity:0/.test(block), "focus CSS must fade the player rows except the progress row");
+    assert(/body\.focus-mode \.tabbar[^}]*opacity:0/.test(block), "focus CSS must fade the tab bar");
+    assert(!/body\.focus-mode \.bottom-stack[^}]*opacity:0/.test(block), "focus must NOT fade the whole bottom stack — that would hide the progress row, and a child cannot override a parent's opacity");
+    assert(/body\.focus-mode \.kand-progress\{opacity:1;visibility:visible/.test(block), "the Kand progress row must stay visible in focus mode (Dec 28)");
     assert(!/body\.focus-mode \.verses\{padding-top/.test(block), "focus must not change the verses padding (that shifts the verses)");
-    assert(/body\.focus-mode \.awadhi\{font-size:38px/.test(block), "focus CSS must enlarge verses to 38px");
+    assert(!/body\.focus-mode \.awadhi\{font-size/.test(block), "focus must never change the verse font size (one size at all times, Dec 28)");
+    assert(!/\.verse\.active \.awadhi\{font-size/.test(style), "the current verse must be exactly the same size as every other verse (no 1.35x active enlargement, Dec 28)");
     assert(/body\.focus-mode \.focus-status/.test(block), "focus CSS must show the status pill");
     assert(/min-width: 900px\) and \(pointer: fine\)/.test(HTML),
       "JS wide-screen gate must use the same query");
@@ -1908,6 +1919,24 @@ async function main() {
     const side = document.querySelectorAll("#sideKands .side-kand");
     assert(side.length === 7, "side Kand list must have 7 entries");
     assert(side[4].classList.contains("active"), "current Kand (Sundar) must be highlighted in the side list");
+  });
+
+  await test("K6 the Kand progress row stays visible AND live in focus mode", () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    assert(document.body.classList.contains("focus-mode"), "focus must be on after the lock");
+    const label = document.querySelector("#progLabel");
+    const fill = document.querySelector("#progFill");
+    const pct = document.querySelector("#progPct");
+    const label58 = label.textContent, fill58 = fill.style.width;
+    assert(/Sundar Kand/.test(label58), "progress label must name the Kand in focus, got: " + label58);
+    assert(label58.indexOf(CT.VERSES[58].type) >= 0, "progress label must name the current verse in focus, got: " + label58);
+    lockVerse(CT, 59, T0 + 5000); // advance while focus is on
+    assert(document.body.classList.contains("focus-mode"), "focus must stay on through the advance");
+    assert(label.textContent.indexOf(CT.VERSES[59].type) >= 0, "progress label must follow the advance in focus, got: " + label.textContent);
+    assert(fill.style.width !== fill58, "progress fill must move on the advance in focus (" + fill58 + " -> " + fill.style.width + ")");
+    assert(/%/.test(pct.textContent), "progress % must keep showing in focus, got: " + pct.textContent);
   });
 
   console.log("== Smooth following (Dec 28) ==");
