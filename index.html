@@ -189,12 +189,15 @@ body.chanting .verse.active .awadhi .kw{opacity:.5}
 .verse.active .awadhi .kw.tent{opacity:.92;color:#ea580c;background:#fff1e6}
 body.night .verse.active .awadhi .kw.sung{color:#fdba74;background:#5a3410}
 body.night .verse.active .awadhi .kw.tent{color:#fb923c;background:#4a2a12}
-/* Current verse prominent in BOTH modes: larger type, roomier card, so a
-   leader glancing at the phone can read it at a distance — the current
-   verse is larger/centred whether listening or chanting. --aw is the
-   user's chosen verse font size (set inline by buildVerses/cycleFont). */
+/* Current verse prominent in BOTH modes: roomier card and highlight,
+   so a leader glancing at the phone can read it at a distance — but
+   the SAME type size as every other verse (Dec 28, 2026, Sandeep's
+   rule: one font size at all times; the old 1.35x active-verse
+   enlargement grew and shrank the current shloka on every advance,
+   which is the same jumping-around as the focus 38px rule). --aw is
+   the user's chosen verse font size (set inline by
+   buildVerses/cycleFont) and scales ALL verses together. */
 .verse.active{padding:46px 18px 22px;box-shadow:0 8px 28px rgba(234,88,12,.28)}
-.verse.active .awadhi{font-size:calc(var(--aw,23px)*1.35) !important;line-height:1.8}
 .meaning,.translit{margin-top:6px;padding-top:7px;border-top:1px dashed var(--line);font-size:17px;line-height:1.62;color:var(--muted);text-align:center}
 .translit{font-style:italic}
 .bmk{position:absolute;top:10px;right:10px;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
@@ -664,11 +667,23 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
 @media (min-width:900px) and (pointer:fine){
   /* Fade, never display:none (Dec 28): hidden menus keep their
      layout space, so the verses never jump when focus engages or
-     releases — the layout shift was half the roughness. */
-  header,.top-stack,.bottom-stack,.recenter-pill{transition:opacity .35s ease,visibility 0s linear}
-  body.focus-mode header,body.focus-mode .top-stack,body.focus-mode .bottom-stack,body.focus-mode .recenter-pill{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .35s ease,visibility 0s linear .35s}
+     releases — the layout shift was half the roughness. The fade
+     targets the bottom stack's PARTS, not the stack itself: an
+     opacity:0 on .bottom-stack would hide everything inside it and
+     no child could override it, so the Kand progress row is exempt
+     by fading .player-in's other rows and the tab bar instead —
+     the progress row stays visible at the bottom, live, in place. */
+  header,.top-stack,.bottom-stack,.recenter-pill,.player-in>*,.tabbar{transition:opacity .35s ease,visibility 0s linear}
+  body.focus-mode header,body.focus-mode .top-stack,body.focus-mode .recenter-pill,body.focus-mode .player-in>*:not(.kand-progress),body.focus-mode .tabbar,body.focus-mode .strip{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .35s ease,visibility 0s linear .35s}
+  body.focus-mode .kand-progress{opacity:1;visibility:visible;pointer-events:auto}
   body.focus-mode .focus-status{display:flex;position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;align-items:center;gap:8px;padding:10px 20px;border-radius:999px;background:rgba(20,12,6,.88);color:#fff7ed;font-size:20px;font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:auto;cursor:pointer}
-  body.focus-mode .awadhi{font-size:38px!important;line-height:1.8}
+  /* Dec 28, 2026 — Sandeep's rule: ONE font size for verse text at
+     all times. The focus-mode 38px enlargement lived here and is
+     removed: when focus engaged and released every verse grew and
+     shrank, the layout reflowed and the scroll re-centered — a large
+     part of the "jumping around". Focus keeps the menu fade, the
+     status pill, the highlight and the 30% anchor; the type never
+     changes size. */
 }
 </style>
 </head>
@@ -3224,7 +3239,9 @@ function flowTick(now){
    the verse being followed. The top menu (header + control bar)
    and the bottom menu (player + tab bar) hide; a "Following" status
    pill (Kand + verse) stays visible at the top, and the verses
-   render larger. Wide screens only (min-width 900px + fine
+   stay exactly the same size as everywhere else (Dec 28, 2026:
+   one font size at all times — the old focus 38px enlargement is
+   removed). Wide screens only (min-width 900px + fine
    pointer): the phone layout is untouched — the class is never
    added there, and every hiding rule lives inside that media query.
    - LATCH, not flicker: focusLocked is set by a final lock and
