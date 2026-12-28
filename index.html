@@ -662,10 +662,13 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
    completely untouched (no focus-mode rule exists outside it). */
 .focus-status{display:none}
 @media (min-width:900px) and (pointer:fine){
-  body.focus-mode header,body.focus-mode .top-stack,body.focus-mode .bottom-stack,body.focus-mode .recenter-pill{display:none!important}
+  /* Fade, never display:none (Dec 28): hidden menus keep their
+     layout space, so the verses never jump when focus engages or
+     releases — the layout shift was half the roughness. */
+  header,.top-stack,.bottom-stack,.recenter-pill{transition:opacity .35s ease,visibility 0s linear}
+  body.focus-mode header,body.focus-mode .top-stack,body.focus-mode .bottom-stack,body.focus-mode .recenter-pill{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .35s ease,visibility 0s linear .35s}
   body.focus-mode .focus-status{display:flex;position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;align-items:center;gap:8px;padding:10px 20px;border-radius:999px;background:rgba(20,12,6,.88);color:#fff7ed;font-size:20px;font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:auto;cursor:pointer}
   body.focus-mode .awadhi{font-size:38px!important;line-height:1.8}
-  body.focus-mode .verses{padding-top:76px}
 }
 </style>
 </head>
@@ -1160,7 +1163,13 @@ function updateActive(scroll){
       if(prevActive){prevActive.classList.remove("active","just-switched");var pm=prevActive.querySelector(".verse-meta span:last-child");if(pm)pm.textContent="Tap to play from here"}
       targetNode.classList.add("active");
       var nm=targetNode.querySelector(".verse-meta span:last-child");if(nm)nm.textContent="● Now";
-      targetNode.classList.remove("just-switched");void targetNode.offsetWidth;targetNode.classList.add("just-switched");setTimeout(function(){targetNode.classList.remove("just-switched")},420) /* flash on verse advance, Listen and Chant alike */
+      /* Smooth following (Dec 28): no whole-card flash in Chant Along
+         or for live viewers — the moving word lighting is the signal;
+         a flashing card on every advance is what made the follow look
+         rough. Listen mode keeps the flash. */
+      if(!chantMode&&!liveViewer){
+        targetNode.classList.remove("just-switched");void targetNode.offsetWidth;targetNode.classList.add("just-switched");setTimeout(function(){targetNode.classList.remove("just-switched")},420) /* flash on verse advance, Listen only */
+      }
     }
   }else{
     $("verses").querySelectorAll(".verse").forEach(function(n,i){
@@ -1197,15 +1206,43 @@ function updateProgress(){
   var cv=$("chantVerse");
   if(cv)cv.textContent=KANDS[currentKand]+" · "+VERSES[idx].type; /* chant bar names its Kand */
 }
+/* Smooth following (Dec 28, 2026): the current verse glides to a
+   FIXED anchor — 30% down the pane — and stays there while the page
+   scrolls under it, like a page gliding under a fixed reading
+   position. One smooth scroll per advance: a new scroll retargets
+   the glide in flight instead of queuing behind it, and an advance
+   that lands near the anchor does not scroll at all. */
+var SCROLL_ANCHOR=0.30;
+var scrollTargetTop=null, scrollTargetAt=0, scrollCalls=0;
 function pickBehavior(dist){
   if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)return "auto";
-  /* Fast chanting (Dec 23): in Chant Along — and for live viewers — the
-     screen must snap to the verse instantly. A smooth scroll takes
-     ~half a second and queues behind the next advance, so fast
-     chanting always lags a verse or two behind. Listen mode keeps
-     the smooth glide. */
-  if(chantMode||liveViewer)return "auto";
+  /* Smooth everywhere, Chant Along included (Dec 28: the old "auto"
+     snap in chant mode made every advance jump). A native smooth
+     scroll retargets when a new one starts, so fast advances glide
+     on instead of queuing. Only a very long jump snaps. */
   return dist>window.innerHeight*2.5?"auto":"smooth";
+}
+/* Scroll target for the anchor position, and the current scroll. */
+function anchorTarget(a,c){
+  if(isMobile()&&currentTab==="listen")return Math.max(0,a.getBoundingClientRect().top+window.scrollY-window.innerHeight*SCROLL_ANCHOR);
+  return Math.max(0,a.offsetTop-c.clientHeight*SCROLL_ANCHOR);
+}
+function anchorCurrent(c){
+  return (isMobile()&&currentTab==="listen")?(window.scrollY||0):(c.scrollTop||0);
+}
+/* Issue one smooth scroll to the anchor target, unless the verse is
+   already (nearly) there or the same glide is already in flight
+   (within 500 ms — a smooth glide takes ~300–500 ms, so a second
+   call inside that window is the same advance, not a new one).
+   Returns true when a scroll was issued. */
+function scrollToAnchor(target,cur){
+  if(Math.abs(target-cur)<24)return false;
+  if(scrollTargetTop!==null&&Math.abs(target-scrollTargetTop)<24&&Date.now()-scrollTargetAt<500)return false;
+  scrollTargetTop=target;scrollTargetAt=Date.now();scrollCalls++;
+  var behavior=pickBehavior(Math.abs(target-cur));
+  if(isMobile()&&currentTab==="listen")window.scrollTo({top:target,behavior:behavior});
+  else safeScroll($("verses"),{top:target,behavior:behavior});
+  return true;
 }
 var scrollRecheckT=0; /* one pending scroll re-check at most (Dec 23): fast
    advances used to stack a 700ms re-check per verse */
@@ -1218,31 +1255,23 @@ function scrollActive(){
   if(chantMode&&Date.now()<chantManualUntil)return;
   if((playing||chantListening)&&isMobile()&&!chromeOverride&&currentTab==="listen")setChrome(true,false);
   progScrollUntil=Date.now()+750;
-  if(isMobile()&&currentTab==="listen"){
-    var top=a.getBoundingClientRect().top+window.scrollY-(window.innerHeight-a.offsetHeight)/2;
-    window.scrollTo({top:Math.max(0,top),behavior:pickBehavior(Math.abs(top-window.scrollY))});
-  }else{
-    var t2=Math.max(0,a.offsetTop-(c.clientHeight-a.offsetHeight)/2);
-    safeScroll(c,{top:t2,behavior:pickBehavior(Math.abs(t2-c.scrollTop))});
-  }
-  /* Mobile Safari can interrupt a smooth scroll (toolbar/chrome moves).
-     If the active verse is still off-screen shortly after, scroll again.
-     One pending re-check at most — fast advances used to stack one per
-     verse (Dec 23). */
+  scrollToAnchor(anchorTarget(a,c),anchorCurrent(c));
+  /* Rescue re-check: only for a verse that is genuinely off-screen
+     (a smooth scroll interrupted, e.g. Mobile Safari toolbar
+     moves). A verse mid-glide toward the anchor is visible, so it
+     must NOT scroll again — the old re-check fired a second,
+     "smooth" scroll 700 ms after the snap and double-moved the
+     page. One pending re-check at most. */
   if(scrollRecheckT)clearTimeout(scrollRecheckT);
   scrollRecheckT=setTimeout(function(){
     scrollRecheckT=0;
     var el=$("verses").querySelector(".verse.active");
     if(!el||!chantListening&&!playing)return;
     if(chantMode&&Date.now()<chantManualUntil)return;
-    var r=el.getBoundingClientRect(),inView=r.top>60&&r.top<window.innerHeight*0.8;
-    if(inView)return;
-    if(isMobile()&&currentTab==="listen"){
-      var top2=el.getBoundingClientRect().top+window.scrollY-(window.innerHeight-el.offsetHeight)/2;
-      window.scrollTo({top:Math.max(0,top2),behavior:"smooth"});
-    }else{
-      safeScroll($("verses"),{top:Math.max(0,el.offsetTop-($("verses").clientHeight-el.offsetHeight)/2),behavior:"smooth"});
-    }
+    var r=el.getBoundingClientRect();
+    if(r.bottom>0&&r.top<window.innerHeight)return; /* visible — mid-glide or arrived */
+    var c2=$("verses");
+    scrollToAnchor(anchorTarget(el,c2),anchorCurrent(c2));
   },700);
 }
 function markHearing(){
@@ -2258,7 +2287,11 @@ function chantNoteNoLock(locked,heardContent){
   else if(flowNow()-chantNoLockSince>8000&&!chantNoLockHintShown){
     chantSay("🎙 Heard you, but I can't match a verse — check you're on the right Kand, or tap the verse you're on to resync.");
     chantNoLockHintShown=true;
-    focusLocked=false;updateFocusMode(); /* lost for 8 s: projector focus is gone until the next lock */
+    /* Dec 28: the hint stays, but projector focus does NOT clear
+       here — garbled heard-but-unmatched words are routine, and
+       clearing focus on them flickered the whole layout mid-chant.
+       Focus clears only on mic stop, mode exit, tap-to-resync or
+       Kand switch. */
   }
 }
 /* Consume the matched run (Dec 24, lag fix): after a lock, drop the
@@ -2787,7 +2820,10 @@ function matchHeard(text,isFinal){
       chantTentativeFrom=idx;
       chantFinal=chantConsumeTail(heard,bestSeqWords);
     }
-    updateActive(true);
+    /* Smooth following (Dec 28): only a confirmed (final) move
+       scrolls — a tentative/interim move lights the verse but must
+       not move the page; the pace flow scrolls between finals. */
+    updateActive(isFinal);
     if(isFinal){
       /* Final result that moved us here: light the matched words on
          the NEW verse as confirmed (solid orange) in the main list.
@@ -2811,7 +2847,7 @@ function matchHeard(text,isFinal){
     idx=best;elapsed=0;
     chantLiveTentative=!isFinal;
     if(isFinal&&(bestSeq>=3||(localWindow&&bestSeq>=2))){chantLiveTentative=false;chantTentativeFrom=idx;chantFinal=chantConsumeTail(heard,bestSeqWords)}
-    updateActive(true);
+    updateActive(isFinal);
     if(isFinal){
       /* Final result that moved us here: light the matched words on
          the NEW verse as confirmed (solid orange) in the main list.
@@ -2838,7 +2874,7 @@ function matchHeard(text,isFinal){
        rest of this verse still lights up correctly. */
     chantLiveTentative=!isFinal;
     if(isFinal){chantTentativeFrom=idx;if(bestSeq>=3||(localWindow&&bestSeq>=2))chantFinal=chantConsumeTail(heard,bestSeqWords)}
-    updateActive(true);
+    updateActive(isFinal);
     chantSay("🎙 Listening · ✓ "+VERSES[idx].type+" — following you"+seqLabel+(isFinal?"":" (live)")+".");
     chantStatus(text);
   }else if(isFinal){
@@ -3194,15 +3230,22 @@ function flowTick(now){
    - LATCH, not flicker: focusLocked is set by a final lock and
      stays while chanting continues — a tentative interim must not
      make the menus flash in and out. It clears on mic stop, mode
-     exit, tap-to-resync, Kand switch, or 8 s of heard-but-unmatched
-     words (the no-lock hint). updateFocusMode() runs after every
+     exit, tap-to-resync or Kand switch — NOT on 8 s of
+     heard-but-unmatched words (Dec 28 fix: garbled recogniser
+     results are routine, and clearing focus on them flickered the
+     whole layout mid-chant), and NOT on mouse move (a laptop mouse
+     moves constantly). updateFocusMode() runs after every
      recogniser result, every verse change, mic stop, mode change
      and window resize, so the class can never stick on its own.
-   - Way back, always: Esc, a click/tap on the verse area (or the
-     status pill), or any mouse move exits focus mode and shows the
-     menus again (focusSuppressed until the next lock, which
-     re-engages it). Stopping the mic or exiting Chant Along clears
-     it outright. */
+   - Hiding is a fade, not a removal (Dec 28 fix): the menus fade
+     out (opacity/visibility) but keep their layout space, and the
+     verses keep their size and position — engaging or releasing
+     focus moves nothing on screen.
+   - Way back, always: Esc or a click/tap on the verse area (or the
+     status pill) exits focus mode and shows the menus again
+     (focusSuppressed until the next lock, which re-engages it).
+     Mouse move does not exit it. Stopping the mic or exiting Chant
+     Along clears it outright. */
 var focusLocked=false, focusSuppressed=false;
 function isWideScreen(){
   try{return !!(window.matchMedia&&window.matchMedia("(min-width: 900px) and (pointer: fine)").matches)}catch(e){return false}
@@ -3783,15 +3826,14 @@ document.addEventListener("keydown",function(ev){
 /* Projector focus exits (Dec 28, 2026): a click/tap on the verse
    area (or the Following pill) only reveals the menus — the capture
    listener stops it reaching the verse, so it must NOT also jump
-   the verse. Any mouse move does the same. */
+   the verse. Mouse move does NOT exit focus (Dec 28 fix: a laptop
+   mouse moves constantly, and every move used to flicker the whole
+   layout mid-chant). */
 document.addEventListener("click",function(ev){
   if(!document.body.classList.contains("focus-mode"))return;
   var t=ev.target;
   if(t&&t.closest&&t.closest("#verses, #focusStatus")){exitFocusMode(true);ev.stopPropagation();ev.preventDefault();}
 },true);
-document.addEventListener("mousemove",function(){
-  if(document.body.classList.contains("focus-mode"))exitFocusMode(true);
-});
 window.addEventListener("resize",function(){updateFocusMode();});
 /* Manual advance (Dec 28, 2026): ArrowRight / ArrowDown / PageDown /
    Space move to the next verse, ArrowLeft / ArrowUp / PageUp move
@@ -4300,7 +4342,7 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,crossKandBest:crossKandBest,preloadAllKands:preloadAllKands,cacheKand:cacheKand,searchAllKands:searchAllKands,renderJumpList:renderJumpList,renderJumpPage:renderJumpPage,kandVerse:kandVerse,jumpSearchHit:jumpSearchHit,get jumpHits(){return jumpHits},get jumpShown(){return jumpShown},warmAllKandsForSearch:warmAllKandsForSearch,allKandsLoaded:allKandsLoaded,flowResetKand:flowResetKand,setChantAnchor:setChantAnchor,anchorBest:anchorBest,updateFocusMode:updateFocusMode,exitFocusMode:exitFocusMode,get focusLocked(){return focusLocked},get focusSuppressed(){return focusSuppressed},get chantAnchorKand(){return chantAnchorKand},get chantAnchorIdx(){return chantAnchorIdx},kandIndexed:function(k){return !!KAND_WORDS[k]},chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveViewerMissing:liveViewerMissing,liveViewerEnded:liveViewerEnded,liveViewerNotSetup:liveViewerNotSetup,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get localWindow(){return localWindow},get localFails(){return localFails},get screenFails(){return screenFails},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
+window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,crossKandBest:crossKandBest,preloadAllKands:preloadAllKands,cacheKand:cacheKand,searchAllKands:searchAllKands,renderJumpList:renderJumpList,renderJumpPage:renderJumpPage,kandVerse:kandVerse,jumpSearchHit:jumpSearchHit,get jumpHits(){return jumpHits},get jumpShown(){return jumpShown},warmAllKandsForSearch:warmAllKandsForSearch,allKandsLoaded:allKandsLoaded,flowResetKand:flowResetKand,setChantAnchor:setChantAnchor,anchorBest:anchorBest,updateFocusMode:updateFocusMode,exitFocusMode:exitFocusMode,get focusLocked(){return focusLocked},get focusSuppressed(){return focusSuppressed},get chantAnchorKand(){return chantAnchorKand},get chantAnchorIdx(){return chantAnchorIdx},kandIndexed:function(k){return !!KAND_WORDS[k]},chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveViewerMissing:liveViewerMissing,liveViewerEnded:liveViewerEnded,liveViewerNotSetup:liveViewerNotSetup,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get localWindow(){return localWindow},get localFails(){return localFails},get screenFails(){return screenFails},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get scrollCalls(){return scrollCalls},get scrollTargetTop(){return scrollTargetTop},get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
 KAND_CACHE[4]=VERSES;
 buildKandIndex(4,VERSES); /* cross-Kand scan (Dec 26): the built-in Kand is indexed from the start */
 loadState();
