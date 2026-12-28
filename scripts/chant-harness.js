@@ -64,6 +64,21 @@
    restores them, K4 proves mouse move / verse tap exit focus
    without jumping and the next lock re-engages it, K5 proves the
    Following status pill and the highlighted side Kand list).
+   + 6 smooth-following tests M0–M3, M5–M6 (Dec 28: Sandeep's
+   retest video matched perfectly but the screen was rough and
+   jumpy — every advance snapped, a 700 ms re-check fired a second
+   scroll, focus flickered, every advance flashed the card; M0
+   proves the chant scroll is smooth with a fixed 30% anchor and
+   only a very long jump snaps, M1 proves a tentative interim move
+   does not scroll while the confirming final scrolls exactly once
+   with no re-check double-scroll, M2 proves rapid confirmed
+   advances retarget one glide with no queue, M3 proves focus stays
+   locked through >8 s of heard-but-unmatched words, M5 proves no
+   whole-card flash on a chant advance while Listen keeps it, M6
+   proves each advance glides the next verse into the same 30%
+   anchor spot). K4 was updated the same day: mouse move no longer
+   exits focus (a laptop mouse moves constantly) and K0 now proves
+   the hiding is a fade, never display:none.
    Run: cd scripts && npm install jsdom && node chant-harness.js
    Loads index.html in jsdom, drives window.__chantTest directly — no
    microphone, no browser. Fake clock: the harness sets the flow time
@@ -1803,9 +1818,12 @@ async function main() {
     const firstFocus = style.indexOf("body.focus-mode");
     assert(firstFocus > mqAt, "no focus-mode rule may appear before the wide media query");
     const block = style.slice(mqAt);
-    assert(/body\.focus-mode header/.test(block), "focus CSS must hide the header");
+    assert(/body\.focus-mode header[^}]*opacity:0/.test(block), "focus CSS must fade the header out (opacity:0)");
+    assert(/body\.focus-mode header[^}]*visibility:hidden/.test(block), "focus CSS must hide the header with visibility:hidden");
+    assert(!/body\.focus-mode header[^}]*display:none/.test(block), "focus hiding must be a fade, never display:none (that jumps the layout)");
     assert(/body\.focus-mode \.top-stack/.test(block), "focus CSS must hide the top control bar");
     assert(/body\.focus-mode \.bottom-stack/.test(block), "focus CSS must hide the bottom menu");
+    assert(!/body\.focus-mode \.verses\{padding-top/.test(block), "focus must not change the verses padding (that shifts the verses)");
     assert(/body\.focus-mode \.awadhi\{font-size:38px/.test(block), "focus CSS must enlarge verses to 38px");
     assert(/body\.focus-mode \.focus-status/.test(block), "focus CSS must show the status pill");
     assert(/min-width: 900px\) and \(pointer: fine\)/.test(HTML),
@@ -1859,19 +1877,22 @@ async function main() {
     assert(!p2.document.body.classList.contains("focus-mode"), "stopChant must restore the menus");
   });
 
-  await test("K4 mouse move and a verse tap exit focus without jumping; the next lock re-engages it", () => {
+  await test("K4 mouse move does NOT exit focus; a verse tap does; the next lock re-engages it", () => {
     const { CT, document } = newPage({ wide: true });
     chantAt(CT, 4, CT.VERSES, 58, T0);
     lockVerse(CT, 58, T0);
     assert(document.body.classList.contains("focus-mode"), "focus on");
+    // Dec 28 fix: a laptop mouse moves constantly — mouse move used
+    // to flicker the whole layout mid-chant, so it no longer exits.
     document.dispatchEvent(new document.defaultView.MouseEvent("mousemove", { bubbles: true }));
-    assert(!document.body.classList.contains("focus-mode"), "mouse move must bring the menus back");
-    lockVerse(CT, 58, T0 + 5000); // a lock re-engages focus after a manual exit
-    assert(document.body.classList.contains("focus-mode"), "next lock must re-engage focus");
+    document.dispatchEvent(new document.defaultView.MouseEvent("mousemove", { bubbles: true }));
+    assert(document.body.classList.contains("focus-mode"), "mouse move must NOT bring the menus back");
     const verses = document.querySelectorAll(".verse");
     verses[61].click();
     assert(!document.body.classList.contains("focus-mode"), "verse tap must bring the menus back");
     assert(CT.idx === 58, "verse tap in focus must not jump, idx=" + CT.idx);
+    lockVerse(CT, 58, T0 + 5000); // a lock re-engages focus after a manual exit
+    assert(document.body.classList.contains("focus-mode"), "next lock must re-engage focus");
   });
 
   await test("K5 focus shows Kand + verse status and keeps the side Kand list", () => {
@@ -1887,6 +1908,122 @@ async function main() {
     const side = document.querySelectorAll("#sideKands .side-kand");
     assert(side.length === 7, "side Kand list must have 7 entries");
     assert(side[4].classList.contains("active"), "current Kand (Sundar) must be highlighted in the side list");
+  });
+
+  console.log("== Smooth following (Dec 28) ==");
+  /* Sandeep's retest video: matching worked (Chaupai 16 → Doha 16 →
+     Chaupai 17 locked and followed, no Bal Kand jump) but the screen
+     was rough and jumpy — every advance snapped, a 700 ms re-check
+     fired a second scroll, focus flickered, and every advance
+     flashed the whole card. The follow must glide like a page
+     scrolling under a fixed reading position. */
+
+  /* Fake layout geometry in jsdom (no real layout engine): give the
+     verse at `verseIdx` an offsetTop and the #verses pane a
+     clientHeight, and record every scrollTo on the pane (the spy
+     also moves scrollTop, as a finished glide would). */
+  function fakeScrollGeometry(document, verseIdx, offsetTop, clientHeight) {
+    const verses = document.querySelector("#verses");
+    const calls = [];
+    verses.scrollTo = (opts) => { calls.push(opts); verses.scrollTop = opts.top; };
+    Object.defineProperty(verses, "clientHeight", { value: clientHeight, configurable: true });
+    const el = document.querySelectorAll(".verse")[verseIdx];
+    Object.defineProperty(el, "offsetTop", { value: offsetTop, configurable: true });
+    return { verses, calls };
+  }
+
+  await test("M0 chant scroll is smooth, not a snap — only a very long jump snaps", () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    const g = fakeScrollGeometry(document, 58, 500, 1000);
+    CT.scrollActive();
+    assert(g.calls.length === 1, "one scroll, got " + g.calls.length);
+    assert(g.calls[0].top === 200, "anchor 30%: top must be 500-300=200, got " + g.calls[0].top);
+    assert(g.calls[0].behavior === "smooth", "chant scroll must be smooth, got " + g.calls[0].behavior);
+    // A very long jump still snaps (dist > 2.5 viewports).
+    Object.defineProperty(document.querySelectorAll(".verse")[58], "offsetTop", { value: 100000, configurable: true });
+    CT.scrollActive();
+    assert(g.calls.length === 2, "long jump must issue a second scroll, got " + g.calls.length);
+    assert(g.calls[1].behavior === "auto", "long jump must snap, got " + g.calls[1].behavior);
+  });
+
+  await test("M1 a tentative interim move does not scroll; the confirming final scrolls once", async () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    const g = fakeScrollGeometry(document, 59, 560, 1000);
+    // Interim: first words of verse 59 — the highlight moves, the page must not.
+    feed(CT, verseWords(CT, 59).slice(0, 4).join(" "), false, T0 + 100);
+    assert(CT.idx === 59, "interim must move the highlight to 59, idx=" + CT.idx);
+    assert(g.calls.length === 0, "interim must not scroll, got " + g.calls.length);
+    // Final on the same verse locks it — now the page glides once.
+    feed(CT, headWords(CT, 59, 8), true, T0 + 200);
+    assert(CT.idx === 59, "final must stay on 59, idx=" + CT.idx);
+    assert(g.calls.length === 1, "final must scroll exactly once, got " + g.calls.length);
+    assert(g.calls[0].behavior === "smooth", "final scroll must be smooth, got " + g.calls[0].behavior);
+    assert(g.calls[0].top === 260, "anchor 30%: top must be 560-300=260, got " + g.calls[0].top);
+    await sleep(850); // past the 700 ms re-check: it must not fire a second scroll
+    assert(g.calls.length === 1, "re-check must not double-scroll, got " + g.calls.length);
+  });
+
+  await test("M2 rapid confirmed advances retarget one glide — no scroll queue", async () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    const verses = document.querySelector("#verses");
+    const calls = [];
+    verses.scrollTo = (opts) => { calls.push(opts); verses.scrollTop = opts.top; };
+    Object.defineProperty(verses, "clientHeight", { value: 1000, configurable: true });
+    Object.defineProperty(document.querySelectorAll(".verse")[59], "offsetTop", { value: 560, configurable: true });
+    Object.defineProperty(document.querySelectorAll(".verse")[60], "offsetTop", { value: 620, configurable: true });
+    lockVerse(CT, 59, T0 + 100);
+    lockVerse(CT, 60, T0 + 200);
+    assert(CT.idx === 60, "must be on 60, idx=" + CT.idx);
+    assert(calls.length === 2, "two advances must issue two scrolls (retarget), got " + calls.length);
+    assert(calls[0].top === 260 && calls[1].top === 320,
+      "each verse must glide to the 30% anchor, got " + calls.map((c) => c.top).join(","));
+    assert(calls.every((c) => c.behavior === "smooth"), "both scrolls must be smooth");
+    await sleep(850);
+    assert(calls.length === 2, "no re-check or queued scroll may follow, got " + calls.length);
+  });
+
+  await test("M3 focus stays locked through >8 s of heard-but-unmatched words", () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    assert(document.body.classList.contains("focus-mode"), "focus on after lock");
+    const line = () => document.querySelector("#chantLineText").textContent;
+    for (let t = 3000; t <= 12000; t += 3000) {
+      feed(CT, "कलम किताब मेज़ कुर्सी", true, T0 + t);
+    }
+    assert(/can't match/.test(line()), "no-match hint must still show after 8 s: " + line());
+    assert(CT.focusLocked === true, "focus must stay locked through unmatched words");
+    assert(document.body.classList.contains("focus-mode"), "menus must stay hidden through unmatched words");
+  });
+
+  await test("M5 no whole-card flash on a chant advance; Listen mode keeps it", () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    const a = document.querySelector(".verse.active");
+    assert(a && !a.classList.contains("just-switched"), "chant advance must not flash the card");
+    // Listen mode: the next button advances with the flash.
+    const p2 = newPage();
+    p2.document.querySelector("#nextBtn").click();
+    const b = p2.document.querySelector(".verse.active");
+    assert(b && b.classList.contains("just-switched"), "Listen advance must keep the flash");
+  });
+
+  await test("M6 each advance glides the next verse into the same 30% anchor spot", () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    const g = fakeScrollGeometry(document, 58, 1000, 1000);
+    CT.scrollActive();
+    assert(g.calls.length === 1 && g.calls[0].top === 700,
+      "verse 58 must sit at 1000-300=700, got " + JSON.stringify(g.calls));
+    // Advance to 59: its top (1060) must glide to the same 300 px spot.
+    Object.defineProperty(document.querySelectorAll(".verse")[59], "offsetTop", { value: 1060, configurable: true });
+    lockVerse(CT, 59, T0 + 100);
+    assert(g.calls.length === 2, "advance must scroll once more, got " + g.calls.length);
+    assert(g.calls[1].top === 760, "verse 59 must sit at 1060-300=760, got " + g.calls[1].top);
   });
 
   const failed = results.filter((r) => !r.ok);
