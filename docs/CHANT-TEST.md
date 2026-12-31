@@ -217,8 +217,15 @@ the flow whenever it disagrees.
    from the right place when you chant again.
 5. Jump back: chant an earlier verse. Expected: the screen snaps to
    it and the flow restarts there after two fresh locks.
-6. Tap any verse to resync. Expected: the flow stops immediately and
-   follows from the verse you tapped.
+6. Tap any verse to anchor (changed Dec 31, 2026 — was tap-to-resync).
+   Expected: the flow clock stops, the screen jumps to the verse you
+   tapped at once, and chanting from there follows it — 1 word
+   follows tentatively, 2 words lock it — and that anchor lock
+   re-engages the flow with your pace carried over, instead of
+   needing 2 fresh locks. (If no pace has been measured yet, the
+   normal 2-lock rule still applies.) The no-match hint now says so
+   plainly: "tap the verse that's about to be spoken and I will
+   follow from there."
 7. Lab check (Dec 24, jsdom harness, **57/57** — the Dec 23 suite
    plus 9 pace-flow tests, 6 live-audio tests (§11), 8 can't-hear
    tests (§12), 7 simplify tests (§13), 5 viewer-trap tests (§14)
@@ -565,6 +572,57 @@ Phone checklist (iPhone, in-app browser — the important one):
 3. Turn on airplane mode and reopen the app. Expected: the last
    version you loaded still opens and chants work offline
    (the cached fallback is only for genuine offline).
+
+## 16. Top-row order, flow speed, tap-to-anchor (new, Dec 31, 2026)
+
+Sandeep's Dec 31 ask, for the Jan 2 Path: the top row should lead
+with what happens first at the event, the flow needs a speed dial
+once it is locked, and a lost lock must be recoverable by tapping
+the verse that is about to be spoken.
+
+1. **Top row order.** Chant Along first, then Share live (when the
+   mic is on), then "Start here: search, then chant", then Listen,
+   then the meaning dropdown, then Offline. Same buttons, same
+   handlers — only the order changed.
+2. **Flow speed.** Once the pace flow is running (after lock), a
+   compact "Flow speed − 1.0× +" control appears in the chant bar
+   under the Heard line. Steps of 0.1×, from 0.5× to 2.0×. It only
+   speeds up or slows down the *display* clock: the measured pace
+   never changes, and every recogniser result still verifies and
+   can pull the clock back — a fast clock cannot get lost, it just
+   waits to be re-anchored. Changing the speed never jumps the
+   highlight (the clock re-anchors to the same word). The speed
+   resets to 1.0× when the mic stops and when the Kand changes.
+   The row reserves its space while hidden, so it appears without
+   shifting the chant bar.
+3. **Tap-to-anchor.** Tapping a verse now anchors chanting there
+   (the search-anchored path: 1 word follows tentatively, 2 words
+   lock), the screen jumps to it at once, and the anchor lock
+   re-engages the flow with the carried pace — no 2 fresh locks
+   needed. If no pace has been measured yet, the normal 2-lock
+   rule still applies. The 8-second no-match hint and the
+   "staying on" / "hiccup" lines now say: tap the verse that's
+   about to be spoken and the app will follow from there.
+Device checklist (laptop Chrome, then phone Safari):
+1. Open the link fresh. Expected: the top row reads Chant Along,
+   Search, Listen, meaning, Offline (Share live appears once the
+   mic is on, between Chant Along and Search).
+2. Chant two verses until the flow runs. Expected: "Flow speed −
+   1.0× +" appears under the Heard line. Tap + twice — the words
+   light faster; tap − until 0.5× — they light slower. The verse
+   never jumps when you tap + or −.
+3. Stop chanting mid-verse so the lock is lost, then tap the verse
+   that is about to be spoken. Expected: the screen jumps there at
+   once; chant its first words and it follows, then locks and the
+   flow resumes — without chanting two verses first.
+Lab check (Dec 31, jsdom harness, **113/113** — the Dec 28 suite
+plus G0 (row order), G1 (speed row hidden until the flow runs),
+G2 (2.0× doubles the clock rate without jumping the highlight),
+G3 (verification still wins at 2.0× and the 3-verse cap holds),
+G4 (speed resets on mic stop and Kand switch), T1 (tap with no
+pace still needs 2 locks), T2 (1 word follows, 2 lock and
+re-engage after a tap), T3 (no-match hint names the
+tap-the-upcoming-verse action); F8 rewritten for tap-to-anchor.
 
 ## If it fails — send me this
 - Which device + browser (e.g. "iPhone Safari", "laptop Chrome").
