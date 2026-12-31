@@ -105,6 +105,10 @@ body.chanting .chant-detail{display:block}
 .chant-detail .heard-label{flex:none;color:var(--muted);font-weight:600}
 #chantHeard{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:clip;color:var(--ink)}
 #chantHeard.ticker-overflow{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 26px);mask-image:linear-gradient(to right,transparent 0,#000 26px)}
+.flow-speed{display:flex;align-items:center;gap:8px;padding:3px 0 0;font-size:12.5px;font-weight:700;color:var(--muted);visibility:hidden}
+.flow-speed.on{visibility:visible}
+.flow-speed-btn{flex:none;min-width:28px;min-height:26px;padding:2px 8px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);color:var(--maroon2);font-weight:800;font-size:14px}
+.flow-speed-val{min-width:38px;text-align:center;color:var(--ink)}
 .chant-line .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#d6c3ae}
 .chant-line.listening .dot{background:#dc2626;animation:blink 1.2s ease-in-out infinite}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
@@ -714,17 +718,8 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
   <div class="content">
     <section class="pane on" id="paneListen">
       <div class="top-stack">
-      <div class="control-bar" role="group" aria-label="Listen, chant along, meaning and offline audio">
-        <button type="button" id="modeListenBtn" class="mode-btn active" aria-pressed="true">▶ Listen</button>
+      <div class="control-bar" role="group" aria-label="Chant along, live share, search, listen, meaning and offline audio">
         <button type="button" id="modeChantBtn" class="mode-btn" aria-pressed="false">🎙 Chant Along</button>
-        <button type="button" class="mode-btn chant-search-btn" id="chantSearchBtn" aria-label="Search for a verse first, then chant">🔍 Start here: search, then chant</button>
-        <select id="meaningSel" aria-label="Meaning language">
-          <option value="hi">अर्थ: हिन्दी भावार्थ</option>
-          <option value="en">Meaning: English</option>
-          <option value="translit">Roman transliteration</option>
-          <option value="none">Only Awadhi</option>
-        </select>
-        <button type="button" class="offlinebtn" id="offlineBtn" aria-label="Download this Kand's audio for offline listening">⬇ Offline</button>
         <span class="live-top" id="liveTop" hidden>
           <button type="button" class="live-top-btn" id="liveShareBtn">📡 Share live</button>
           <span class="live-top-host" id="liveTopHost" hidden>
@@ -737,6 +732,15 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
             <button type="button" class="live-top-btn ghost" id="liveLeaveBtn">Leave</button>
           </span>
         </span>
+        <button type="button" class="mode-btn chant-search-btn" id="chantSearchBtn" aria-label="Search for a verse first, then chant">🔍 Start here: search, then chant</button>
+        <button type="button" id="modeListenBtn" class="mode-btn active" aria-pressed="true">▶ Listen</button>
+        <select id="meaningSel" aria-label="Meaning language">
+          <option value="hi">अर्थ: हिन्दी भावार्थ</option>
+          <option value="en">Meaning: English</option>
+          <option value="translit">Roman transliteration</option>
+          <option value="none">Only Awadhi</option>
+        </select>
+        <button type="button" class="offlinebtn" id="offlineBtn" aria-label="Download this Kand's audio for offline listening">⬇ Offline</button>
       </div>
       </div>
       <div class="verses" id="verses"></div>
@@ -811,6 +815,12 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
     </div>
     <div class="chant-detail" id="chantDetail" hidden>
       <div class="heard-row"><span class="heard-label">Heard:</span><span id="chantHeard"></span></div>
+      <div class="flow-speed" id="flowSpeedRow">
+        <span class="flow-speed-label">Flow speed</span>
+        <button type="button" class="flow-speed-btn" id="flowSpeedDown" aria-label="Slower flow">−</button>
+        <span class="flow-speed-val" id="flowSpeedVal">1.0×</span>
+        <button type="button" class="flow-speed-btn" id="flowSpeedUp" aria-label="Faster flow">+</button>
+      </div>
     </div>
     <div class="kand-progress">
       <span id="progLabel">Bal Kand • Doha 1</span>
@@ -1432,8 +1442,9 @@ function jumpTo(i){
   if(chantMode){
     chantFinal="";chantLastScore=0;chantLiveTentative=false;chantConfident=false;chantNoLockSince=0;chantNoLockHintShown=false;
     chantNoSpeechCount=0;chantNoSpeechSince=0;chantClearHearingWarnings(); /* tap-to-resync clears a can't-hear warning: the user re-anchored */
-    flowResetKand(); /* tap-to-resync stops the clock, but the pace carries (Dec 28): it is the chanter's speed, not the verse's — a fresh run re-engages the flow after 2 locks instead of re-measuring from zero */
-    setChantAnchor(currentKand,idx); /* tap-to-resync re-anchors chanting here */
+    flowResetKand(); /* tap-to-anchor stops the clock, but the pace carries (Dec 28): it is the chanter's speed, not the verse's */
+    setChantAnchor(currentKand,idx); /* tap-to-anchor re-anchors chanting here — 1 word follows, 2 lock, like search-anchored chanting */
+    if(flowPace>0)flowLocks=1; /* Dec 31: the tap is explicit user intent, so it counts as the first lock of the fresh run — the next anchor lock re-engages the flow instead of needing 2 fresh locks. No pace measured yet: locks stay 0 and the normal 2-lock rule applies. */
     chantTentativeFrom=idx; /* tap-to-resync: the tapped verse IS the confirmed position — the global scan must not keep skipping everything before the old anchor */
     var rh=$("chantHeard");if(rh)rh.textContent=""; /* resync: fresh utterance, bar visible again */
     updateHeardBar();
@@ -1475,6 +1486,7 @@ function applyKandData(i,list,targetIdx){
        2/3/4-word sequence matching, karaoke highlight and follow
        start fresh here; recognition keeps listening on the new Kand. */
     flowResetKand(); /* pace flow (Dec 26): the verified verse and the clock anchor reset, but the pace carries — it is the chanter's speed, not the Kand's; wiping it stalled the flow for two more locks after every Kand change */
+    flowResetSpeed(); /* Kand switch resets the flow speed to 1.0x (Dec 31) — the speed is a per-Kand choice */
     chantWordConfirmed=0;chantWordTentative=0;chantWordVerse=0;
     chantLiveTentative=false;chantTentativeFrom=idx;chantFinal="";
     chantLastScore=0;chantLastHeard="";chantConfident=false;
@@ -2300,7 +2312,7 @@ function chantNoteNoLock(locked,heardContent){
   if(heardContent<2)return;
   if(!chantNoLockSince)chantNoLockSince=flowNow();
   else if(flowNow()-chantNoLockSince>8000&&!chantNoLockHintShown){
-    chantSay("🎙 Heard you, but I can't match a verse — check you're on the right Kand, or tap the verse you're on to resync.");
+    chantSay("🎙 Heard you, but I can't match a verse — check you're on the right Kand, or tap the verse that's about to be spoken and I will follow from there.");
     chantNoLockHintShown=true;
     /* Dec 28: the hint stays, but projector focus does NOT clear
        here — garbled heard-but-unmatched words are routine, and
@@ -2497,7 +2509,7 @@ function matchHeard(text,isFinal){
        Heard bar stays visible. */
     chantConfident=false;updateFocusMode();
     if(isFinal){
-      chantSay("🎙 Listening · staying on "+VERSES[idx].type+" — keep chanting, or tap your verse to resync.");
+      chantSay("🎙 Listening · staying on "+VERSES[idx].type+" — keep chanting, or tap the verse about to be spoken and I will follow from there.");
       chantStatus(text);
     }else{
       chantSay("🎙 Listening… "+chantQuote(text));
@@ -2743,7 +2755,7 @@ function matchHeard(text,isFinal){
        was heard, move nothing — no match, so the Heard bar stays visible. */
     chantLastScore=0;chantConfident=false;
     if(isFinal){
-      chantSay("🎙 Listening · staying on "+VERSES[idx].type+" — keep chanting, or tap your verse to resync.");
+      chantSay("🎙 Listening · staying on "+VERSES[idx].type+" — keep chanting, or tap the verse about to be spoken and I will follow from there.");
       chantStatus(text);
     }else{
       chantSay("🎙 Listening… "+chantQuote(text));
@@ -2896,7 +2908,7 @@ function matchHeard(text,isFinal){
     /* Final result below the lock threshold (e.g. only 2 words):
        stay put — a tentative position stays tentative, it is not
        locked and not lost. */
-    chantSay("🎙 Listening · staying on "+VERSES[idx].type+" — keep chanting, or tap your verse to resync.");
+    chantSay("🎙 Listening · staying on "+VERSES[idx].type+" — keep chanting, or tap the verse about to be spoken and I will follow from there.");
     chantStatus(text);
   }else{
     /* Interim below the live threshold: show what was heard, but do NOT
@@ -2992,7 +3004,10 @@ function matchHeard(text,isFinal){
      harness can override (flowSetTime) to drive the clock
      deterministically. Production always uses Date.now(). */
 var FLOW_MIN_WPS=0.5,FLOW_MAX_WPS=5,FLOW_TICK_MS=100,FLOW_SILENCE_MS=3000,FLOW_LAG_TOL=3,FLOW_MAX_AHEAD=3;
+var FLOW_SPEED_MIN=0.5,FLOW_SPEED_MAX=2,FLOW_SPEED_STEP=0.1;
 var flowPace=0,flowLocks=0,flowActive=false,flowDisabled=false,flowDisagreements=0;
+var flowSpeedMul=1; /* Flow speed (Dec 31, 2026): the user can run the display clock slower/faster than the measured pace, 0.5x-2x. Display-only: the measured pace (flowPace) never changes, and verification still re-anchors the clock — a fast clock can be pulled back by the next result. */
+function flowEffPace(){return flowPace*flowSpeedMul}
 var flowVerseStart=0,flowVerseIdx=-1,flowVerseTotal=0,flowLastVerified=-1,flowLastResultAt=0;
 var flowHeardSamples=[]; /* {t,n} per final result — the pace measurement (Dec 24 fix) */
 function flowNoteFinal(n,now){
@@ -3028,7 +3043,7 @@ function flowVerseWords(i){return (VERSES&&VERSES[i])?normWords(VERSES[i].awadhi
 function flowPredictedWords(now){
   if(!flowPace)return 0;
   if(flowFrozenAt)return flowFrozenWords;
-  return Math.max(0,(now-flowVerseStart)/1000*flowPace);
+  return Math.max(0,(now-flowVerseStart)/1000*flowEffPace());
 }
 function flowAnchor(now,words){
   /* Re-anchor the clock so the predicted position equals `words`
@@ -3039,7 +3054,7 @@ function flowAnchor(now,words){
   if(!flowPace)return;
   var cur=flowPredictedWords(now);
   if(words<cur&&cur-words<=FLOW_LAG_TOL)return;
-  flowVerseStart=now-(words/flowPace)*1000;
+  flowVerseStart=now-(words/flowEffPace())*1000;
   flowFrozenAt=0;
 }
 function flowSetTentative(n){
@@ -3051,13 +3066,46 @@ function flowSetTentative(n){
   chantWordTentative=Math.max(chantWordConfirmed,chantWordTentative,n);
   paintWords();
 }
+function paintFlowSpeed(){
+  /* Flow speed control (Dec 31, 2026): visible only while the pace
+     flow is running. The row reserves its space (visibility, not
+     display) so showing it never shifts the chant bar. */
+  var row=$("flowSpeedRow");if(!row)return;
+  row.classList.toggle("on",flowActive);
+  var v=$("flowSpeedVal");if(v)v.textContent=flowSpeedMul.toFixed(1)+"×";
+}
+function flowSetSpeed(mul){
+  /* Display clock only: the measured pace (flowPace) never changes.
+     Keep the current word position fixed by re-anchoring the clock
+     to the same predicted word count at the new effective pace, so
+     tapping + does not jump the highlight. A frozen clock keeps its
+     word count. Verification (flowVerify/flowAnchor) still wins and
+     can pull the clock back on the next result. */
+  mul=Math.max(FLOW_SPEED_MIN,Math.min(FLOW_SPEED_MAX,Math.round(mul*10)/10));
+  if(flowPace&&!flowFrozenAt){
+    var now=flowNow();
+    var w=flowPredictedWords(now);
+    flowSpeedMul=mul;
+    flowVerseStart=now-(w/flowEffPace())*1000;
+  }else{
+    flowSpeedMul=mul;
+  }
+  paintFlowSpeed();
+}
+function flowResetSpeed(){
+  /* Back to 1.0x on mic stop (flowReset) and on Kand switch
+     (applyKandData) — the speed is a per-run, per-Kand choice. */
+  flowSpeedMul=1;paintFlowSpeed();
+}
 function flowStartInterval(){
   if(flowTimer)return;
   flowTimer=setInterval(function(){flowTick()},FLOW_TICK_MS);
+  paintFlowSpeed();
 }
 function flowStop(){
   flowActive=false;flowFrozenAt=0;
   if(flowTimer){clearInterval(flowTimer);flowTimer=0}
+  paintFlowSpeed();
 }
 function flowReset(){
   /* Full reset: mic stopped or tap-to-resync. A new chanting run
@@ -3066,6 +3114,7 @@ function flowReset(){
   flowStop();
   flowPace=0;flowLocks=0;flowLastVerified=-1;flowLastResultAt=0;flowHeardSamples=[];
   flowVerseStart=0;flowVerseIdx=-1;flowVerseTotal=0;flowDisagreements=0;flowDisabled=false;
+  flowSpeedMul=1;paintFlowSpeed(); /* mic off ends the speed choice too */
   localWindow=false;localFails=0; /* mic off ends the local window too (Dec 28) */
 }
 function flowResetKand(){
@@ -3100,7 +3149,7 @@ function flowRecordLock(now){
      word count exactly (unlike interim re-anchors, no lag tolerance
      — the pace was just re-measured, so the anchor cannot jump). */
   if(flowPace){
-    flowVerseStart=now-(chantWordConfirmed/flowPace)*1000;
+    flowVerseStart=now-(chantWordConfirmed/flowEffPace())*1000;
     flowFrozenAt=0;
   }
   flowVerseIdx=idx;flowVerseTotal=flowVerseWords(idx);
@@ -3135,7 +3184,7 @@ function flowVerify(best,bestSeq,isFinal,advancing,confirming,correcting,anchorH
        repeat step-back): follow it back and keep flowing — the
        correction is authoritative, it is the matcher's own move. */
     flowVerseIdx=best;flowVerseTotal=flowVerseWords(best);flowLastVerified=best;
-    if(flowPace)flowVerseStart=now-(Math.max(chantWordConfirmed,chantWordTentative)/flowPace)*1000;
+    if(flowPace)flowVerseStart=now-(Math.max(chantWordConfirmed,chantWordTentative)/flowEffPace())*1000;
     flowDisagreements=0;
     if(isLock)flowRecordLock(now);
     if(flowActive)flowSetTentative(Math.floor(flowPredictedWords(now)));
@@ -3147,7 +3196,7 @@ function flowVerify(best,bestSeq,isFinal,advancing,confirming,correcting,anchorH
        forward. Fast-forward the clock there and keep flowing; the
        next heard words re-verify. Never stop on this. */
     flowVerseIdx=best;flowVerseTotal=flowVerseWords(best);flowLastVerified=best;
-    if(flowPace)flowVerseStart=now-(Math.max(chantWordConfirmed,chantWordTentative)/flowPace)*1000;
+    if(flowPace)flowVerseStart=now-(Math.max(chantWordConfirmed,chantWordTentative)/flowEffPace())*1000;
     flowDisagreements=0;
     if(isLock)flowRecordLock(now);
     if(flowActive)flowSetTentative(Math.floor(flowPredictedWords(now)));
@@ -3190,7 +3239,7 @@ function flowTick(now){
   if(flowVerseIdx!==idx){
     flowVerseIdx=idx;flowVerseTotal=flowVerseWords(idx);
     if(idx<flowLastVerified)flowLastVerified=idx;
-    if(flowPace)flowVerseStart=now-(Math.max(chantWordConfirmed,chantWordTentative)/flowPace)*1000;
+    if(flowPace)flowVerseStart=now-(Math.max(chantWordConfirmed,chantWordTentative)/flowEffPace())*1000;
     flowFrozenAt=0;
   }
   /* Dry stretch (Dec 28, 2026): the clock used to FREEZE after ~3 s
@@ -3224,7 +3273,7 @@ function flowTick(now){
     chantLiveTentative=true;
     chantTentativeFrom=flowLastVerified;
     flowVerseIdx=idx;flowVerseTotal=flowVerseWords(idx);
-    flowVerseStart=now-(over/flowPace)*1000;
+    flowVerseStart=now-(over/flowEffPace())*1000;
     updateActive(true);
     total=flowVerseTotal;
     if(total<=0)return;
@@ -3715,7 +3764,7 @@ function startRecognition(SR,fresh){
         matchHeard((chantFinal?chantFinal+" ":"")+interim.trim(),false);
       }
       }catch(err){
-        chantSay("🎙 Listening hiccup — still trying. Keep chanting, or tap your verse to resync.");
+        chantSay("🎙 Listening hiccup — still trying. Keep chanting, or tap the verse about to be spoken and I will follow from there.");
       }
     };
     recognition.onerror=function(ev){
@@ -3742,7 +3791,7 @@ function startRecognition(SR,fresh){
         chantCheckNoSpeech();
       }else if(ev.error!=="aborted"){
         chantClearHearingWarnings();
-        chantSay("🎙 Listening hiccup — still trying. Keep chanting, or tap your verse to resync.");
+        chantSay("🎙 Listening hiccup — still trying. Keep chanting, or tap the verse about to be spoken and I will follow from there.");
       }
     };
     recognition.onend=function(){
@@ -3805,6 +3854,8 @@ $("nextBtn").addEventListener("click",function(){idx=(idx+1)%VERSES.length;elaps
 $("prevBtn").addEventListener("click",function(){idx=(idx+VERSES.length-1)%VERSES.length;elapsed=0;updateActive(true);if(playing)syncAudioSeek()});
 $("meaningSel").addEventListener("change",refreshExtras);
 $("speedBtn").addEventListener("click",cycleSpeed);
+$("flowSpeedDown").addEventListener("click",function(){flowSetSpeed(flowSpeedMul-FLOW_SPEED_STEP)});
+$("flowSpeedUp").addEventListener("click",function(){flowSetSpeed(flowSpeedMul+FLOW_SPEED_STEP)});
 $("fontBtn").addEventListener("click",cycleFont);
 function toggleNight(skipSave){
   closeStrips();
@@ -4359,7 +4410,7 @@ document.addEventListener("click",function(ev){
   if(!backdropClickOutside(ev,"jump","#jumpSheet,#searchBtn"))return;
   closeJumpSheet();
 });
-window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,crossKandBest:crossKandBest,preloadAllKands:preloadAllKands,cacheKand:cacheKand,searchAllKands:searchAllKands,renderJumpList:renderJumpList,renderJumpPage:renderJumpPage,kandVerse:kandVerse,jumpSearchHit:jumpSearchHit,get jumpHits(){return jumpHits},get jumpShown(){return jumpShown},warmAllKandsForSearch:warmAllKandsForSearch,allKandsLoaded:allKandsLoaded,flowResetKand:flowResetKand,setChantAnchor:setChantAnchor,anchorBest:anchorBest,updateFocusMode:updateFocusMode,exitFocusMode:exitFocusMode,get focusLocked(){return focusLocked},get focusSuppressed(){return focusSuppressed},get chantAnchorKand(){return chantAnchorKand},get chantAnchorIdx(){return chantAnchorIdx},kandIndexed:function(k){return !!KAND_WORDS[k]},chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveViewerMissing:liveViewerMissing,liveViewerEnded:liveViewerEnded,liveViewerNotSetup:liveViewerNotSetup,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get localWindow(){return localWindow},get localFails(){return localFails},get screenFails(){return screenFails},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get scrollCalls(){return scrollCalls},get scrollTargetTop(){return scrollTargetTop},get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
+window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,crossKandBest:crossKandBest,preloadAllKands:preloadAllKands,cacheKand:cacheKand,searchAllKands:searchAllKands,renderJumpList:renderJumpList,renderJumpPage:renderJumpPage,kandVerse:kandVerse,jumpSearchHit:jumpSearchHit,get jumpHits(){return jumpHits},get jumpShown(){return jumpShown},warmAllKandsForSearch:warmAllKandsForSearch,allKandsLoaded:allKandsLoaded,flowResetKand:flowResetKand,setChantAnchor:setChantAnchor,anchorBest:anchorBest,updateFocusMode:updateFocusMode,exitFocusMode:exitFocusMode,get focusLocked(){return focusLocked},get focusSuppressed(){return focusSuppressed},get chantAnchorKand(){return chantAnchorKand},get chantAnchorIdx(){return chantAnchorIdx},kandIndexed:function(k){return !!KAND_WORDS[k]},chantStatus:chantStatus,updateHeardBar:updateHeardBar,lastHeardWords:lastHeardWords,dedupeConsecutive:dedupeConsecutive,startMic:startMic,startRecognition:startRecognition,stopChant:stopChant,teardownRecognition:teardownRecognition,liveApplyState:liveApplyState,liveSetVerse:liveSetVerse,liveStartViewer:liveStartViewer,liveStartHost:liveStartHost,liveStopHost:liveStopHost,liveLeaveViewer:liveLeaveViewer,liveViewerMissing:liveViewerMissing,liveViewerEnded:liveViewerEnded,liveViewerNotSetup:liveViewerNotSetup,liveShareUrl:liveShareUrl,paintLiveRow:paintLiveRow,flowTick:flowTick,flowStop:flowStop,flowReset:flowReset,flowNoteFinal:flowNoteFinal,flowSetTime:function(ms){flowTimeOverride=(typeof ms==="number"&&isFinite(ms))?ms:null},get flowActive(){return flowActive},get flowPace(){return flowPace},get flowSpeedMul(){return flowSpeedMul},set flowSpeedMul(v){flowSetSpeed(v)},flowSetSpeed:flowSetSpeed,paintFlowSpeed:paintFlowSpeed,get flowPredicted(){return flowPredictedWords(flowNow())},get flowLastVerified(){return flowLastVerified},get flowLocks(){return flowLocks},get flowDisabled(){return flowDisabled},get localWindow(){return localWindow},get localFails(){return localFails},get screenFails(){return screenFails},get flowFrozen(){return flowFrozenAt>0},get flowDisagreements(){return flowDisagreements},set chantListening(v){chantListening=!!v},set chantMode(v){chantMode=!!v},get liveHostCode(){return liveHostCode},set liveHostCode(v){liveHostCode=v},get liveViewer(){return liveViewer},set liveViewer(v){liveViewer=!!v},get liveViewerCode(){return liveViewerCode},get chantConfident(){return chantConfident},set chantConfident(v){chantConfident=v},get chantListening(){return chantListening},get recognition(){return recognition},get chantSession(){return chantSession},seqRun:seqRun,seqRunDetail:seqRunDetail,seqVerseCount:seqVerseCount,probLabel:probLabel,contentWords:contentWords,isStopWord:isStopWord,STOPWORDS:STOPWORDS,normWords:normWords,wordSim:wordSim,wordProgress:wordProgress,awadhiWordsHTML:awadhiWordsHTML,paintWords:paintWords,resetWordState:resetWordState,scrollActive:scrollActive,get scrollCalls(){return scrollCalls},get scrollTargetTop(){return scrollTargetTop},get idx(){return idx},set idx(v){idx=v},get chantManualUntil(){return chantManualUntil},set chantManualUntil(v){chantManualUntil=v},get micGranted(){return micGranted},get chantWordConfirmed(){return chantWordConfirmed},get chantWordTentative(){return chantWordTentative},get chantLiveTentative(){return chantLiveTentative},get chantFinal(){return chantFinal},set chantFinal(v){chantFinal=v},get VERSES(){return VERSES},set VERSES(v){VERSES=v},get currentKand(){return currentKand},set currentKand(v){currentKand=v},get chantMode(){return chantMode},get KANDS(){return KANDS},applyKandData:applyKandData,pickKand:pickKand,setMode:setMode,chantUnsupportedMsg:chantUnsupportedMsg,chantWatchdogFired:chantWatchdogFired,chantStopMicLevelCheck:chantStopMicLevelCheck,get chantNoSpeechCount(){return chantNoSpeechCount},get chantNoSpeechShown(){return chantNoSpeechShown},get chantNoResultShown(){return chantNoResultShown},set chantMicLevelTest(v){chantLevelTestFn=(typeof v==="function"?v:null)},get chantMicLevelActive(){return !!chantLevelTimer||chantLevelWanted}};
 KAND_CACHE[4]=VERSES;
 buildKandIndex(4,VERSES); /* cross-Kand scan (Dec 26): the built-in Kand is indexed from the start */
 loadState();
