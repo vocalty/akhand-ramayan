@@ -82,6 +82,20 @@
    anchor spot). K4 was updated the same day: mouse move no longer
    exits focus (a laptop mouse moves constantly) and K0 now proves
    the hiding is a fade, never display:none.
+   + 8 tests G0–G4, T1–T3 (Dec 31: Sandeep's Path-eve ask — the top
+   row leads with Chant Along, then Share live, then search; the
+   flow gets a speed dial once locked; a lost lock is recovered by
+   tapping the verse about to be spoken. G0 proves the row order,
+   G1 proves the speed row is hidden until the flow runs, G2 proves
+   2.0x doubles the clock rate without jumping the highlight, G3
+   proves verification still wins at 2.0x and the 3-verse cap holds,
+   G4 proves the speed resets on mic stop and Kand switch, T1 proves
+   a tap with no pace yet still needs 2 locks, T2 proves 1 word
+   follows and 2 words lock and re-engage the flow after a tap, T3
+   proves the no-match hint names the tap-the-upcoming-verse action;
+   F8 was rewritten for tap-to-anchor: the tap counts as the first
+   lock when a pace is measured, so the anchor lock re-engages the
+   flow.)
    Run: cd scripts && npm install jsdom && node chant-harness.js
    Loads index.html in jsdom, drives window.__chantTest directly — no
    microphone, no browser. Fake clock: the harness sets the flow time
@@ -546,14 +560,19 @@ async function main() {
     const lit = litCounts(document);
     assert(lit.tent === lit.total, "capped verse fully lit tentatively: tent=" + lit.tent + "/" + lit.total);
   });
-  await test("F8 tap-to-resync kills the flow", () => {
+  await test("F8 tap-to-anchor stops the flow clock but the anchor lock re-engages it (Dec 31)", () => {
     const { CT, document, i } = flowSetup();
     assert(CT.flowActive === true, "flow active before the tap");
     const verses = document.querySelectorAll(".verse");
     verses[i + 3].click();
-    assert(CT.flowActive === false, "flow must stop on tap-to-resync");
+    assert(CT.flowActive === false, "flow must stop on tap-to-anchor");
     assert(CT.idx === i + 3, "idx=" + CT.idx + " want " + (i + 3));
-    assert(CT.flowLocks === 0, "locks reset by the tap");
+    assert(CT.flowLocks === 1, "the tap counts as the first lock (pace carried), flowLocks=" + CT.flowLocks);
+    approx(CT.flowPace, 2, 0.05, "pace must carry across the tap");
+    /* One anchor lock — 2+ words of the tapped verse as a final — re-engages the flow. */
+    lockVerse(CT, i + 3, T0 + 6000);
+    assert(CT.flowActive === true, "the anchor lock must re-engage the flow");
+    assert(CT.flowLastVerified === i + 3, "flowLastVerified=" + CT.flowLastVerified + " want " + (i + 3));
   });
   await test("F9 the flow survives a simulated recogniser restart", () => {
     const { CT, document, dt, C2 } = flowSetup();
@@ -568,6 +587,128 @@ async function main() {
     assert(CT.flowActive === true, "flow still active after the verifying result");
     assert(CT.flowFrozen === false, "not frozen");
     void C2;
+  });
+
+  console.log("== Flow speed control + tap-to-anchor (Dec 31) ==");
+  /* Sandeep's Dec 31 ask: the top row should lead with Chant Along,
+     then Share live, then search; once locked, the flow needs a
+     speed dial (faster/slower than the measured pace, display
+     only — verification still wins); and when the lock is lost,
+     tapping the verse about to be spoken must anchor there and
+     follow from it (1 word follows, 2 lock), with the flow
+     re-engaging on that anchor lock instead of needing 2 fresh
+     locks. G0 proves the row order, G1–G4 the speed control,
+     T1–T3 the tap-to-anchor. */
+
+  await test("G0 top row order: Chant Along, Share live, Search, Listen, meaning, Offline", () => {
+    const { document } = newPage();
+    const kids = Array.from(document.querySelector(".control-bar").children).map((el) => el.id);
+    assert(kids.join(",") === "modeChantBtn,liveTop,chantSearchBtn,modeListenBtn,meaningSel,offlineBtn",
+      "row order must be Chant Along, live, search, Listen, meaning, Offline — got " + kids.join(","));
+  });
+
+  await test("G1 flow speed row is hidden until the flow runs, then shows 1.0x", () => {
+    const { CT, document } = newPage();
+    chantAt(CT, 4, CT.VERSES, 8, T0);
+    const row = document.getElementById("flowSpeedRow");
+    assert(row, "flowSpeedRow must exist in the chant bar");
+    assert(!row.classList.contains("on"), "speed row must be hidden before the flow");
+    assert(document.getElementById("flowSpeedVal").textContent === "1.0×", "value must start at 1.0x");
+    lockVerse(CT, 8, T0);
+    assert(!row.classList.contains("on"), "speed row must stay hidden after 1 lock");
+    lockVerse(CT, 9, T0 + 4000);
+    assert(CT.flowActive === true, "flow must be active after 2 locks");
+    assert(row.classList.contains("on"), "speed row must show once the flow runs");
+  });
+
+  await test("G2 2.0x doubles the clock rate and does not jump the highlight", () => {
+    const { CT, document } = flowSetup(); // pace 2 wps on verse 9 (19 words)
+    const p0 = CT.flowPredicted;
+    tick(CT, T0 + 5000);
+    const p1 = CT.flowPredicted;
+    approx(p1 - p0, 2, 0.05, "1.0x must light ~2 words per second");
+    CT.flowSetSpeed(2);
+    assert(CT.flowSpeedMul === 2, "multiplier must be 2");
+    assert(document.getElementById("flowSpeedVal").textContent === "2.0×", "value must read 2.0x");
+    const p2 = CT.flowPredicted;
+    approx(p2, p1, 0.05, "changing speed must not jump the highlight");
+    tick(CT, T0 + 6000);
+    const p3 = CT.flowPredicted;
+    approx(p3 - p2, 4, 0.05, "2.0x must light ~4 words per second");
+    assert(CT.idx === 9, "clock must still be on verse 9, idx=" + CT.idx);
+  });
+
+  await test("G3 verification still wins at 2.0x and the 3-verse cap holds", () => {
+    const { CT } = flowSetup();
+    CT.flowSetSpeed(2);
+    /* Run the clock far ahead at double speed: it must stop at the
+       3-ahead cap (last verified 9 -> 12) and stay active. */
+    for (let t = 5000; t <= 40000; t += 1000) tick(CT, T0 + t);
+    assert(CT.flowActive === true, "flow must stay active at 2.0x");
+    assert(CT.idx === 12, "cap must hold at last verified + 3, idx=" + CT.idx);
+    /* A final for the clock verse re-verifies at 2.0x. */
+    feed(CT, headWords(CT, 12, 8), true, T0 + 41000);
+    assert(CT.flowActive === true, "re-verification must keep the flow active");
+    assert(CT.flowLastVerified === 12, "the final must verify the clock verse, flowLastVerified=" + CT.flowLastVerified);
+    assert(CT.idx === 12, "idx=" + CT.idx + " want 12");
+  });
+
+  await test("G4 flow speed resets to 1.0x on mic stop and on Kand switch", () => {
+    const { CT } = flowSetup();
+    CT.flowSetSpeed(1.5);
+    assert(CT.flowSpeedMul === 1.5, "multiplier must be 1.5");
+    CT.stopChant(true); // mic off ends the flow session
+    assert(CT.flowSpeedMul === 1, "mic stop must reset the speed");
+    assert(CT.flowActive === false, "flow must be off after mic stop");
+    const s2 = flowSetup();
+    s2.CT.flowSetSpeed(0.5);
+    assert(s2.CT.flowSpeedMul === 0.5, "multiplier must be 0.5");
+    s2.CT.applyKandData(0, BAL, 0); // Kand switch
+    assert(s2.CT.flowSpeedMul === 1, "Kand switch must reset the speed");
+    assert(s2.CT.flowPace > 0, "the measured pace still carries across the Kand switch");
+  });
+
+  await test("T1 tap-to-anchor with no pace yet still needs 2 locks", () => {
+    const { CT, document } = newPage();
+    chantAt(CT, 4, CT.VERSES, 8, T0);
+    lockVerse(CT, 8, T0); // 1 lock, no pace (needs 2 finals spanning 2 s)
+    assert(CT.flowPace === 0, "no pace after a single final");
+    const verses = document.querySelectorAll(".verse");
+    verses[11].click();
+    assert(CT.idx === 11, "tap must jump to verse 11");
+    assert(CT.flowLocks === 0, "no pace: the tap must not count as a lock");
+    lockVerse(CT, 11, T0 + 1000);
+    assert(CT.flowActive === false, "flow must not start after 1 post-tap lock");
+    lockVerse(CT, 12, T0 + 5000);
+    assert(CT.flowActive === true, "flow must start after the 2nd post-tap lock");
+  });
+
+  await test("T2 after a tap, 1 word follows tentatively and 2 words lock and re-engage the flow", () => {
+    const { CT, document } = flowSetup();
+    const verses = document.querySelectorAll(".verse");
+    verses[14].click();
+    assert(CT.idx === 14, "tap must jump to verse 14");
+    assert(CT.chantAnchorIdx === 14, "tap must anchor on verse 14");
+    /* 1 content word unique to the tapped verse, interim: tentative. */
+    feed(CT, uniqueWordNear(CT, 14, 9, 18), false, T0 + 5000);
+    assert(CT.idx === 14, "1 word must hold the tapped verse, idx=" + CT.idx);
+    assert(CT.chantLiveTentative === true, "the 1-word follow must be tentative");
+    /* 2 content words, final: locks it and re-engages the flow. */
+    feed(CT, firstContentWords(CT, 14, 2), true, T0 + 6000);
+    assert(CT.chantWordConfirmed > 0, "2 anchored words must confirm words on a final");
+    assert(CT.flowActive === true, "the 2-word anchor lock must re-engage the flow");
+    assert(CT.flowLastVerified === 14, "flowLastVerified=" + CT.flowLastVerified + " want 14");
+  });
+
+  await test("T3 the no-match hint tells the user to tap the verse about to be spoken", () => {
+    const { CT, document } = newPage();
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    const line = () => document.querySelector("#chantLineText").textContent;
+    for (let t = 3000; t <= 12000; t += 3000) {
+      feed(CT, "कलम किताब मेज़ कुर्सी", true, T0 + t);
+    }
+    assert(/can't match/.test(line()), "no-match hint must still show after 8 s: " + line());
+    assert(/about to be spoken/.test(line()), "hint must name the tap-the-upcoming-verse action: " + line());
   });
 
   console.log("== Pace flow continuation + local window (Dec 28) ==");
