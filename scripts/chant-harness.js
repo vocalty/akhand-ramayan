@@ -96,6 +96,21 @@
    F8 was rewritten for tap-to-anchor: the tap counts as the first
    lock when a pace is measured, so the anchor lock re-engages the
    flow.)
+   + 3 false-lock-break tests FL1–FL3 (Jan 1, 2027: Sandeep's live test
+   locked Sundar Kand Chaupai 1 while the chant was at Chaupai 10+ —
+   the local window trapped it, the 3-failed-finals escape never fires
+   on sung audio, and any 1-word hit resets the 20 s timer; FL1 proves
+   a strong far match on interims breaks the window on the 4th result,
+   FL2 proves a weak far match never does, FL3 proves the break re-locks
+   on the new verse and the window re-engages there).
+   + 1 boot-restore test BOOT1 (Jan 1, 2027: saveState always stored
+   kand but loadState never read it, so a fresh open always landed on
+   Sundar Kand; BOOT1 proves a fresh open restores the saved Kand).
+   The runner supports HARNESS_ONLY (comma-separated name prefixes)
+   to run the suite in chunks (Jan 1, 2027: the full run OOMs small
+   VMs because jsdom pages accumulate; closing pages after each test
+   was tried and reverted — async callbacks outlive the test and crash
+   against the closed window).
    Run: cd scripts && npm install jsdom && node chant-harness.js
    Loads index.html in jsdom, drives window.__chantTest directly — no
    microphone, no browser. Fake clock: the harness sets the flow time
@@ -153,6 +168,11 @@ function newPage(opts) {
     runScripts: "dangerously",
     pretendToBeVisual: true,
     beforeParse(window) {
+      /* opts.seedState: pre-seed localStorage before boot runs, so a
+         test can check what a fresh open restores (BOOT1). */
+      if (opts.seedState) {
+        try { window.localStorage.setItem("rcm_state_v1", JSON.stringify(opts.seedState)); } catch (_) {}
+      }
       window.matchMedia = (q) => ({
         matches: opts.wide ? /min-width: 900px/.test(q) : false, media: q,
         addListener() {}, removeListener() {},
@@ -265,6 +285,13 @@ function distantWords(CT, fromIdx) {
 /* ---- test runner ---- */
 const results = [];
 async function test(name, fn) {
+  /* HARNESS_ONLY (comma-separated name prefixes, e.g. HARNESS_ONLY=R,F)
+     runs a subset — the full suite OOMs small VMs because jsdom pages
+     accumulate; run it in chunks and every test still runs once. */
+  if (process.env.HARNESS_ONLY) {
+    const only = process.env.HARNESS_ONLY.split(",");
+    if (!only.some((p) => name.startsWith(p.trim()))) return;
+  }
   try {
     await fn();
     results.push({ name, ok: true });
@@ -2194,6 +2221,62 @@ async function main() {
     lockVerse(CT, 59, T0 + 100);
     assert(g.calls.length === 2, "advance must scroll once more, got " + g.calls.length);
     assert(g.calls[1].top === 760, "verse 59 must sit at 1060-300=760, got " + g.calls[1].top);
+  });
+
+  /* False-lock break (Jan 1, 2027 — Sandeep's live test: the app
+     locked Sundar Kand Chaupai 1 on shared words while the chant was
+     at Chaupai 10+, and stayed stuck: the local window trapped it,
+     the 3-failed-finals escape never fires on sung audio (finals are
+     scarce), and any 1-word fuzzy hit resets the 20 s timer. FL1
+     proves a strong far match on interims breaks the window on the
+     4th result; FL2 proves a weak far match never does; FL3 proves
+     the break re-locks on the new verse and the window re-engages
+     there. Verse 17 stands in for the sample's location (Chaupai
+     10+): its head words have no 2-run in verses 0–4, so the
+     streak can accumulate. */
+  await test("FL1 a false lock on verse 0 breaks on the 4th interim carrying a 4-word run from a far verse", () => {
+    const { CT } = newPage();
+    chantAt(CT, 4, CT.VERSES, 0, T0);
+    lockVerse(CT, 0, T0);
+    assert(CT.localWindow === true, "verse 0 must lock and engage the window");
+    const far = headWords(CT, 17, 8);
+    for (let n = 1; n <= 3; n++) {
+      feed(CT, far, false, T0 + n * 500);
+      assert(CT.idx === 0, "feed " + n + " must not jump yet, idx=" + CT.idx);
+    }
+    feed(CT, far, false, T0 + 2000);
+    assert(CT.idx === 17, "4th interim with the far 4-run must break the window, idx=" + CT.idx);
+    assert(CT.localWindow === false, "the window must be open after the break");
+  });
+
+  await test("FL2 a weak far match (3 words) never breaks a false lock", () => {
+    const { CT } = newPage();
+    chantAt(CT, 4, CT.VERSES, 0, T0);
+    lockVerse(CT, 0, T0);
+    const weak = headWords(CT, 17, 3) + " कलम किताब"; // 3-word run + filler, below the certain tier
+    for (let n = 1; n <= 4; n++) feed(CT, weak, false, T0 + n * 500);
+    assert(CT.idx === 0, "a 3-word far match must not break the lock, idx=" + CT.idx);
+    assert(CT.localWindow === true, "the window must stay engaged");
+  });
+
+  await test("FL3 after the break a confirming final locks the new verse and re-engages the window there", () => {
+    const { CT } = newPage();
+    chantAt(CT, 4, CT.VERSES, 0, T0);
+    lockVerse(CT, 0, T0);
+    const far = headWords(CT, 17, 8);
+    for (let n = 1; n <= 4; n++) feed(CT, far, false, T0 + n * 500);
+    assert(CT.idx === 17, "must be on 17 after the break, idx=" + CT.idx);
+    feed(CT, far, true, T0 + 2500);
+    assert(CT.idx === 17, "confirming final must stay on 17, idx=" + CT.idx);
+    assert(CT.chantWordConfirmed > 0, "the far verse must lock");
+    assert(CT.localWindow === true, "the window must re-engage on the new verse");
+  });
+
+  await test("BOOT1 a fresh open restores the saved Kand (Bal Kand) instead of always landing on Sundar Kand", async () => {
+    const { CT } = newPage({ seedState: { kand: 0, idx: 0 } });
+    for (let i = 0; i < 40 && CT.currentKand !== 0; i++) await sleep(50);
+    assert(CT.currentKand === 0, "boot must restore the saved Kand, kand=" + CT.currentKand);
+    assert(CT.idx === 0, "boot must restore the saved verse, idx=" + CT.idx);
   });
 
   const failed = results.filter((r) => !r.ok);
