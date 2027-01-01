@@ -917,7 +917,7 @@ var VERSE_DUR=6,TICK_MS=200,SPEEDS=[0.75,1,1.25,1.5],SIZES=[20,23,27,31];
 var MEANINGS=[["hi","हिन्दी"],["en","English"],["translit","Roman"],["none","Awadhi only"]];
 var chantMode=false,chantListening=false,recognition=null,currentTab='listen',prevTab='listen';
 var personalized=false,personalEmail='',verseOffline={},kandOffline={},dlJobs={},pendingDownload=null,sheetTarget=null,wakeLock=null,deferredInstall=null,toastTimer=null;
-var playing=false,idx=0,elapsed=0,speedIdx=1,speed=1,timer=null,sizeIdx=1,vsize=23,night=false,currentKand=4,audioCtx=null,seeking=false,saved={};
+var playing=false,idx=0,elapsed=0,speedIdx=1,speed=1,timer=null,sizeIdx=1,vsize=23,night=false,currentKand=4,audioCtx=null,seeking=false,saved={},savedKandRestore=null;
 var chromeHidden=false,chromeOverride=false,lastScrollY=0,scrollAccum=0,progScrollUntil=0,userTouch=false,scrollTicking=false;
 var KAND_DATA_URLS=[
   "./kands/bal-kand.json",
@@ -983,6 +983,13 @@ function loadState(){
     var raw=localStorage.getItem(STORE_KEY);if(!raw)return;
     var s=JSON.parse(raw);if(!s||typeof s!=="object")return;
     if(typeof s.idx==="number"&&s.idx>=0&&s.idx<VERSES.length)idx=s.idx;
+    /* Boot Kand restore (Jan 1, 2027 — Path eve: saveState has
+       always stored kand, but loadState never read it, so a fresh
+       open always landed on Sundar Kand wherever testing left it.
+       Tomorrow the Path starts at Bal Kand 1: restore the saved
+       Kand at boot (the pickKand call below), so the phone opens
+       where the reader left it. */
+    if(typeof s.kand==="number"&&s.kand>=0&&s.kand<KANDS.length&&s.kand!==currentKand)savedKandRestore=s.kand;
     if(typeof s.sizeIdx==="number"&&s.sizeIdx>=0&&s.sizeIdx<SIZES.length){sizeIdx=s.sizeIdx;vsize=SIZES[sizeIdx]}
     if(typeof s.speedIdx==="number"&&s.speedIdx>=0&&s.speedIdx<SPEEDS.length){speedIdx=s.speedIdx;speed=SPEEDS[speedIdx]}
     if(s.meaning&&$("meaningSel")){$("meaningSel").value=s.meaning}
@@ -2423,7 +2430,7 @@ var chantAnchorKand=-1, chantAnchorIdx=0, chantAnchorAt=0;
    clears it via flowResetKand, mic-off via flowReset). A lock
    re-engages it. */
 var LOCAL_WINDOW_AHEAD=4, LOCAL_FAIL_COUNT=3, LOCAL_FAIL_MS=20000;
-var localWindow=false, localFails=0, localLastMatchAt=0;
+var localWindow=false, localFails=0, localLastMatchAt=0, localNoStrongStreak=0;
 /* Screen-first matching (Dec 28, 2026 — Sandeep's rule, video 2):
    the verse on screen is searched FIRST. A cross-Kand jump is only
    allowed after sustained failure in the screen area: 3 consecutive
@@ -2487,7 +2494,7 @@ function matchHeard(text,isFinal){
   /* Local window (Dec 28): a sustained local failure re-opens the
      whole-book search for THIS result — the global / cross-Kand
      scans below run again. */
-  if(localWindow&&(localFails>=LOCAL_FAIL_COUNT||flowNow()-localLastMatchAt>LOCAL_FAIL_MS)){localWindow=false;localFails=0;}
+  if(localWindow&&(localFails>=LOCAL_FAIL_COUNT||flowNow()-localLastMatchAt>LOCAL_FAIL_MS)){localWindow=false;localFails=0;localNoStrongStreak=0;}
   /* Search anchor (Dec 28): check the anchored verse first. A
      cross-Kand anchor (searched verse in another Kand, page since
      moved) only counts at 2+ words and only if that Kand is already
@@ -2687,6 +2694,34 @@ function matchHeard(text,isFinal){
       else if(coldStart&&g.run>=4&&g.run>=bestSeq){best=g.best;bestSeq=g.run;bestSeqWords=g.words;globalWon=true}
       else if(g.run>=4&&bestSeq<=2){best=g.best;bestSeq=g.run;bestSeqWords=g.words;globalWon=true}
       else if(g.run>=bestSeq+2){best=g.best;bestSeq=g.run;bestSeqWords=g.words;globalWon=true}
+    }
+  }
+  /* False-lock break (Jan 1, 2027 — Sandeep's test: the app locked
+     Sundar Kand Chaupai 1 on shared words while the chant was at
+     Chaupai 10+, and stayed stuck. While the local window is active
+     the whole-Kand scan above never runs, and its 3-failed-finals
+     escape never fires on sung audio: finals are scarce when the
+     chanting never pauses, and any 1-word fuzzy hit in the window
+     resets the 20 s timer (line 2937). Count consecutive results
+     with no 2+ run in the screen area (preGlobalSeq<2 — a lone
+     shared word does not count); when 4 in a row arrive AND the
+     current result carries a certain-tier (4+) run on a verse
+     outside the locked verse + 4, the lock was false: break the
+     window and jump. 4 keeps the Dec 28 screen-first rule (A4:
+     the far match wins only on the 4th failing feed), and the
+     break needs a strong far match, so garbled audio alone can
+     never pull the page off a verse the chanter is really on. */
+  if(localWindow&&heardContent>=3){
+    if(preGlobalSeq>=2){localNoStrongStreak=0;}
+    else{
+      localNoStrongStreak++;
+      if(localNoStrongStreak>=4){
+        var fb=globalBest(heard,4);
+        if(fb.best>=0&&fb.run>=4&&(fb.best<idx||fb.best>idx+LOCAL_WINDOW_AHEAD)){
+          localWindow=false;localFails=0;localNoStrongStreak=0;
+          best=fb.best;bestSeq=fb.run;bestSeqWords=fb.words;
+        }
+      }
     }
   }
   if(best!==idx&&lockedVerse&&bestSeq<=2&&curRun.run>=2&&curRun.run>=bestSeq){
@@ -2937,7 +2972,7 @@ function matchHeard(text,isFinal){
     if(hit&&best>=0){localFails=0;localLastMatchAt=flowNow();}
     else if(isFinal&&heardContent>=2){localFails++;}
   }
-  if(lockedNow){localWindow=true;localFails=0;localLastMatchAt=flowNow();focusLocked=true;focusSuppressed=false;}
+  if(lockedNow){localWindow=true;localFails=0;localNoStrongStreak=0;localLastMatchAt=flowNow();focusLocked=true;focusSuppressed=false;}
   updateFocusMode();
 }
 /* --- Pace flow (Dec 24, 2026) ---
@@ -3115,7 +3150,7 @@ function flowReset(){
   flowPace=0;flowLocks=0;flowLastVerified=-1;flowLastResultAt=0;flowHeardSamples=[];
   flowVerseStart=0;flowVerseIdx=-1;flowVerseTotal=0;flowDisagreements=0;flowDisabled=false;
   flowSpeedMul=1;paintFlowSpeed(); /* mic off ends the speed choice too */
-  localWindow=false;localFails=0; /* mic off ends the local window too (Dec 28) */
+  localWindow=false;localFails=0;localNoStrongStreak=0; /* mic off ends the local window too (Dec 28) */
 }
 function flowResetKand(){
   /* Kand switch (Dec 26, 2026): the verified verse, the clock
@@ -3132,7 +3167,7 @@ function flowResetKand(){
   flowStop();
   flowLocks=0;flowLastVerified=-1;flowVerseStart=0;flowVerseIdx=-1;flowVerseTotal=0;
   flowDisagreements=0;flowDisabled=false;
-  localWindow=false;localFails=0; /* jump / tap / Kand switch ends the local window (Dec 28): the next lock re-engages it */
+  localWindow=false;localFails=0;localNoStrongStreak=0; /* jump / tap / Kand switch ends the local window (Dec 28): the next lock re-engages it */
   /* flowPace, flowHeardSamples and flowLastResultAt carry over. */
 }
 function flowRecordLock(now){
@@ -4414,6 +4449,7 @@ window.__chantTest={matchHeard:matchHeard,globalBest:globalBest,crossKandBest:cr
 KAND_CACHE[4]=VERSES;
 buildKandIndex(4,VERSES); /* cross-Kand scan (Dec 26): the built-in Kand is indexed from the start */
 loadState();
+if(savedKandRestore!==null)pickKand(savedKandRestore,idx).then(function(){if(idx>0)setTimeout(scrollActive,60);});
 buildKands();buildVerses();renderSaved();refreshExtras();syncOfflineUI();measureChrome();
 if(idx>0)setTimeout(scrollActive,120);
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(measureChrome);
