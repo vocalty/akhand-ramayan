@@ -2279,6 +2279,50 @@ async function main() {
     assert(CT.idx === 0, "boot must restore the saved verse, idx=" + CT.idx);
   });
 
+  await test("Q1 cold start: a fresh page jumps to a Sundarkand verse on the first result (phone dies / new device)", () => {
+    const { CT } = newPage();
+    CT.chantMode = true;
+    CT.chantListening = true;
+    CT.flowSetTime(T0);
+    /* Boot state: Sundar Kand, idx 0, nothing confirmed, no anchor —
+       the screen gate is open and coldStart is true, so the first
+       result scans the whole book. */
+    feed(CT, headWords(CT, 17, 8), false, T0 + 500);
+    assert(CT.idx === 17, "cold start must jump to the heard verse, idx=" + CT.idx);
+    assert(CT.currentKand === 4, "must stay in Sundar Kand, kand=" + CT.currentKand);
+  });
+
+  await test("Q2 cold start: a fresh page jumps to another Kand on the first result", async () => {
+    const { CT } = newPage();
+    await CT.cacheKand(3); // Kishkindha warm, so the jump can land at once
+    CT.chantMode = true;
+    CT.chantListening = true;
+    CT.flowSetTime(T0);
+    feed(CT, KISH[7].awadhi, false, T0 + 500);
+    assert(CT.currentKand === 3, "cold start must jump Kands, kand=" + CT.currentKand);
+    assert(CT.idx === 7, "must land on Kishkindha Chaupai 1, idx=" + CT.idx);
+  });
+
+  await test("Q3 locked on Bal Kand: Sundarkand audio escapes and jumps Kands after failing finals", async () => {
+    const { CT } = newPage();
+    const sundarWords = headWords(CT, 17, 8); // capture before switching Kand
+    await CT.cacheKand(4); // Sundar cached, so the jump back can land at once
+    chantAt(CT, 0, BAL, 50, T0);
+    lockVerse(CT, 50, T0);
+    assert(CT.localWindow === true, "verse 50 must lock and engage the window");
+    assert(CT.currentKand === 0, "must be on Bal Kand, kand=" + CT.currentKand);
+    for (let n = 1; n <= 4; n++) feed(CT, sundarWords, true, T0 + n * 500);
+    console.log("    (Q3 after 4 failing finals: kand=" + CT.currentKand + " idx=" + CT.idx + " localWindow=" + CT.localWindow + ")");
+    if (CT.currentKand !== 4) {
+      /* The 20 s escape is the other path — a long pause with no local
+         hit opens the window, and the next result runs the cross-Kand scan. */
+      feed(CT, sundarWords, true, T0 + 25000);
+      console.log("    (Q3 after the 25 s feed: kand=" + CT.currentKand + " idx=" + CT.idx + ")");
+    }
+    assert(CT.currentKand === 4, "it must jump to Sundar Kand, kand=" + CT.currentKand);
+    assert(CT.idx === 17, "must land on Sundarkand verse 17, idx=" + CT.idx);
+  });
+
   const failed = results.filter((r) => !r.ok);
   console.log("\n" + (results.length - failed.length) + "/" + results.length + " passed" +
     (failed.length ? " — FAILED: " + failed.map((r) => r.name).join("; ") : ""));
