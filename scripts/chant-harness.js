@@ -106,6 +106,10 @@
    + 1 boot-restore test BOOT1 (Jan 1, 2027: saveState always stored
    kand but loadState never read it, so a fresh open always landed on
    Sundar Kand; BOOT1 proves a fresh open restores the saved Kand).
+   + 3 overall-progress tests O1–O3 (Jan 1, 2027: a second bar above
+   the per-Kand line shows verses finished over the whole 6,173,
+   with one tick per Kand boundary; O1 proves the math, O2 proves the
+   six tick positions, O3 proves it stays live in focus mode).
    The runner supports HARNESS_ONLY (comma-separated name prefixes)
    to run the suite in chunks (Jan 1, 2027: the full run OOMs small
    VMs because jsdom pages accumulate; closing pages after each test
@@ -2321,6 +2325,43 @@ async function main() {
     }
     assert(CT.currentKand === 4, "it must jump to Sundar Kand, kand=" + CT.currentKand);
     assert(CT.idx === 17, "must land on Sundarkand verse 17, idx=" + CT.idx);
+  });
+
+  await test("O1 the overall bar shows verses finished over 6,173 (Sundar verse 17 = 68%)", () => {
+    const { CT, document } = newPage();
+    chantAt(CT, 4, CT.VERSES, 17, T0);
+    lockVerse(CT, 17, T0);
+    const fill = document.querySelector("#overallFill");
+    const pct = document.querySelector("#overallPct");
+    assert(fill.style.width === "67.6%", "overall fill must be 67.6%, got: " + fill.style.width);
+    assert(pct.textContent === "68%", "overall % must read 68%, got: " + pct.textContent);
+    chantAt(CT, 0, BAL, 0, T0);
+    lockVerse(CT, 0, T0);
+    /* CSSOM normalizes "0.0%" to "0%" on read-back (real browsers do
+       this too) — the value written is (0/6173*100).toFixed(1)+"%". */
+    assert(document.querySelector("#overallFill").style.width === "0%", "Bal Kand verse 0 must read 0%, got: " + document.querySelector("#overallFill").style.width);
+    assert(document.querySelector("#overallPct").textContent === "0%", "Bal Kand verse 0 must read 0%, got: " + document.querySelector("#overallPct").textContent);
+  });
+
+  await test("O2 the overall bar carries one tick per Kand boundary at the cumulative verse counts", () => {
+    const { document } = newPage();
+    const ticks = Array.from(document.querySelectorAll(".overall-progress .tick"));
+    assert(ticks.length === 6, "must be 6 ticks (7 Kands, last ends at 100%), got: " + ticks.length);
+    const want = ["31.7%", "58.4%", "64.2%", "67.3%", "72.8%", "85.8%"];
+    ticks.forEach((t, i) => assert(t.style.left === want[i], "tick " + (i + 1) + " must sit at " + want[i] + ", got: " + t.style.left));
+  });
+
+  await test("O3 the overall bar stays live in focus mode and moves on a big advance", () => {
+    const { CT, document } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    assert(document.body.classList.contains("focus-mode"), "focus must be on after the lock");
+    const fill = document.querySelector("#overallFill");
+    assert(fill.style.width === "68.2%", "overall fill at verse 58 must be 68.2%, got: " + fill.style.width);
+    chantAt(CT, 4, CT.VERSES, 120, T0 + 5000);
+    lockVerse(CT, 120, T0 + 5000);
+    assert(document.body.classList.contains("focus-mode"), "focus must stay on through the advance");
+    assert(fill.style.width === "69.2%", "overall fill at verse 120 must be 69.2%, got: " + fill.style.width);
   });
 
   const failed = results.filter((r) => !r.ok);
