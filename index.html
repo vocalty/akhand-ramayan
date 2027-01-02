@@ -105,8 +105,13 @@ body.chanting .chant-detail{display:block}
 .chant-detail .heard-label{flex:none;color:var(--muted);font-weight:600}
 #chantHeard{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:clip;color:var(--ink)}
 #chantHeard.ticker-overflow{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 26px);mask-image:linear-gradient(to right,transparent 0,#000 26px)}
-.flow-speed{display:flex;align-items:center;gap:8px;padding:3px 0 0;font-size:12.5px;font-weight:700;color:var(--muted);visibility:hidden}
-.flow-speed.on{visibility:visible}
+/* Flow speed dial (Jan 1, 2027 — Sandeep's ask: always visible, not
+   only once the flow runs. Before the flow starts the row is muted
+   (opacity .45) but the buttons still work, so the speed can be set
+   ahead of the first lock and applies when the flow starts. When the
+   flow runs, .on restores full opacity.) */
+.flow-speed{display:flex;align-items:center;gap:8px;padding:3px 0 0;font-size:12.5px;font-weight:700;color:var(--muted);opacity:.45}
+.flow-speed.on{opacity:1}
 .flow-speed-btn{flex:none;min-width:28px;min-height:26px;padding:2px 8px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);color:var(--maroon2);font-weight:800;font-size:14px}
 .flow-speed-val{min-width:38px;text-align:center;color:var(--ink)}
 .chant-line .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#d6c3ae}
@@ -692,12 +697,14 @@ body.night.chanting.chant-locked.chant-hearing{background:radial-gradient(circle
      releases — the layout shift was half the roughness. The fade
      targets the bottom stack's PARTS, not the stack itself: an
      opacity:0 on .bottom-stack would hide everything inside it and
-     no child could override it, so the Kand progress row is exempt
+     no child could override it, so the two progress rows are exempt
      by fading .player-in's other rows and the tab bar instead —
-     the progress row stays visible at the bottom, live, in place. */
+     both progress rows stay visible at the bottom, live, in place
+     (Jan 1, 2027: the overall row was missing from the exemption,
+     so desktop focus showed a single bar — never again). */
   header,.top-stack,.bottom-stack,.recenter-pill,.player-in>*,.tabbar{transition:opacity .35s ease,visibility 0s linear}
-  body.focus-mode header,body.focus-mode .top-stack,body.focus-mode .recenter-pill,body.focus-mode .player-in>*:not(.kand-progress),body.focus-mode .tabbar,body.focus-mode .strip{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .35s ease,visibility 0s linear .35s}
-  body.focus-mode .kand-progress{opacity:1;visibility:visible;pointer-events:auto}
+  body.focus-mode header,body.focus-mode .top-stack,body.focus-mode .recenter-pill,body.focus-mode .player-in>*:not(.kand-progress):not(.overall-progress),body.focus-mode .tabbar,body.focus-mode .strip{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .35s ease,visibility 0s linear .35s}
+  body.focus-mode .kand-progress,body.focus-mode .overall-progress{opacity:1;visibility:visible;pointer-events:auto}
   body.focus-mode .focus-status{display:flex;position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;align-items:center;gap:8px;padding:10px 20px;border-radius:999px;background:rgba(20,12,6,.88);color:#fff7ed;font-size:20px;font-weight:700;box-shadow:0 6px 24px rgba(0,0,0,.35);pointer-events:auto;cursor:pointer}
   /* Dec 28, 2026 — Sandeep's rule: ONE font size for verse text at
      all times. The focus-mode 38px enlargement lived here and is
@@ -1544,7 +1551,7 @@ function applyKandData(i,list,targetIdx){
        2/3/4-word sequence matching, karaoke highlight and follow
        start fresh here; recognition keeps listening on the new Kand. */
     flowResetKand(); /* pace flow (Dec 26): the verified verse and the clock anchor reset, but the pace carries — it is the chanter's speed, not the Kand's; wiping it stalled the flow for two more locks after every Kand change */
-    flowResetSpeed(); /* Kand switch resets the flow speed to 1.0x (Dec 31) — the speed is a per-Kand choice */
+    /* Jan 1, 2027 — the flow speed is NOT reset on a Kand switch any more: once the person set the dial, they know the speed, so it sticks across Kand switches (and mic stops, see flowReset). The pace already carried; the speed choice carries with it. */
     chantWordConfirmed=0;chantWordTentative=0;chantWordVerse=0;
     chantLiveTentative=false;chantTentativeFrom=idx;chantFinal="";
     chantLastScore=0;chantLastHeard="";chantConfident=false;
@@ -3178,11 +3185,6 @@ function flowSetSpeed(mul){
   }
   paintFlowSpeed();
 }
-function flowResetSpeed(){
-  /* Back to 1.0x on mic stop (flowReset) and on Kand switch
-     (applyKandData) — the speed is a per-run, per-Kand choice. */
-  flowSpeedMul=1;paintFlowSpeed();
-}
 function flowStartInterval(){
   if(flowTimer)return;
   flowTimer=setInterval(function(){flowTick()},FLOW_TICK_MS);
@@ -3200,7 +3202,7 @@ function flowReset(){
   flowStop();
   flowPace=0;flowLocks=0;flowLastVerified=-1;flowLastResultAt=0;flowHeardSamples=[];
   flowVerseStart=0;flowVerseIdx=-1;flowVerseTotal=0;flowDisagreements=0;flowDisabled=false;
-  flowSpeedMul=1;paintFlowSpeed(); /* mic off ends the speed choice too */
+  paintFlowSpeed(); /* Jan 1, 2027 — mic off no longer resets the speed: once the person set the dial, they know the speed, so it sticks across reader changeovers. The pace and locks still reset above. */
   localWindow=false;localFails=0;localNoStrongStreak=0; /* mic off ends the local window too (Dec 28) */
 }
 function flowResetKand(){
