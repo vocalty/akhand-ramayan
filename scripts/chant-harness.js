@@ -110,6 +110,16 @@
    the per-Kand line shows verses finished over the whole 6,173,
    with one tick per Kand boundary; O1 proves the math, O2 proves the
    six tick positions, O3 proves it stays live in focus mode).
+   + 1 focus test O4 (Jan 1, 2027: the overall bar stays visible in
+   desktop focus mode — both bars, never one; the desktop focus fade
+   used to exempt only the Kand row).
+   + 2 dial tests G5–G6 (Jan 1, 2027: the flow-speed dial is always
+   visible in Chant Along — muted until the flow runs, buttons live
+   so the speed can be pre-set — and a set speed sticks across mic
+   stop and Kand switch; G5 proves the visibility and pre-set, G6
+   proves the stickiness from the dial). G4 was rewritten to the new
+   stickiness spec (it used to assert the Dec 31 reset), and G1 was
+   renamed to muted (it used to say hidden).
    The runner supports HARNESS_ONLY (comma-separated name prefixes)
    to run the suite in chunks (Jan 1, 2027: the full run OOMs small
    VMs because jsdom pages accumulate; closing pages after each test
@@ -178,7 +188,12 @@ function newPage(opts) {
         try { window.localStorage.setItem("rcm_state_v1", JSON.stringify(opts.seedState)); } catch (_) {}
       }
       window.matchMedia = (q) => ({
-        matches: opts.wide ? /min-width: 900px/.test(q) : false, media: q,
+        /* The CSS writes min-width:900px (no space); the app's own
+           isDesktop check writes it spaced. Match either, so a wide
+           page really is a laptop viewport (Jan 1, 2027: the old
+           spaced-only pattern never matched the CSS, so the desktop
+           focus rules never applied in the lab). */
+        matches: opts.wide ? /min-width:\s*900px/.test(q) : false, media: q,
         addListener() {}, removeListener() {},
         addEventListener() {}, removeEventListener() {},
         dispatchEvent() { return false; },
@@ -638,15 +653,15 @@ async function main() {
       "row order must be Chant Along, live, search, Listen, meaning, Offline — got " + kids.join(","));
   });
 
-  await test("G1 flow speed row is hidden until the flow runs, then shows 1.0x", () => {
+  await test("G1 flow speed row is muted until the flow runs, then goes full at 1.0x", () => {
     const { CT, document } = newPage();
     chantAt(CT, 4, CT.VERSES, 8, T0);
     const row = document.getElementById("flowSpeedRow");
     assert(row, "flowSpeedRow must exist in the chant bar");
-    assert(!row.classList.contains("on"), "speed row must be hidden before the flow");
+    assert(!row.classList.contains("on"), "speed row must be muted before the flow");
     assert(document.getElementById("flowSpeedVal").textContent === "1.0×", "value must start at 1.0x");
     lockVerse(CT, 8, T0);
-    assert(!row.classList.contains("on"), "speed row must stay hidden after 1 lock");
+    assert(!row.classList.contains("on"), "speed row must stay muted after 1 lock");
     lockVerse(CT, 9, T0 + 4000);
     assert(CT.flowActive === true, "flow must be active after 2 locks");
     assert(row.classList.contains("on"), "speed row must show once the flow runs");
@@ -684,18 +699,18 @@ async function main() {
     assert(CT.idx === 12, "idx=" + CT.idx + " want 12");
   });
 
-  await test("G4 flow speed resets to 1.0x on mic stop and on Kand switch", () => {
+  await test("G4 a set flow speed sticks across mic stop and Kand switch (Jan 1: the person set it, they know the speed)", () => {
     const { CT } = flowSetup();
     CT.flowSetSpeed(1.5);
     assert(CT.flowSpeedMul === 1.5, "multiplier must be 1.5");
-    CT.stopChant(true); // mic off ends the flow session
-    assert(CT.flowSpeedMul === 1, "mic stop must reset the speed");
+    CT.stopChant(true); // mic off ends the flow session, not the speed choice
+    assert(CT.flowSpeedMul === 1.5, "mic stop must NOT reset the speed");
     assert(CT.flowActive === false, "flow must be off after mic stop");
     const s2 = flowSetup();
     s2.CT.flowSetSpeed(0.5);
     assert(s2.CT.flowSpeedMul === 0.5, "multiplier must be 0.5");
     s2.CT.applyKandData(0, BAL, 0); // Kand switch
-    assert(s2.CT.flowSpeedMul === 1, "Kand switch must reset the speed");
+    assert(s2.CT.flowSpeedMul === 0.5, "Kand switch must NOT reset the speed");
     assert(s2.CT.flowPace > 0, "the measured pace still carries across the Kand switch");
   });
 
@@ -2001,10 +2016,10 @@ async function main() {
     assert(/body\.focus-mode header[^}]*visibility:hidden/.test(block), "focus CSS must hide the header with visibility:hidden");
     assert(!/body\.focus-mode header[^}]*display:none/.test(block), "focus hiding must be a fade, never display:none (that jumps the layout)");
     assert(/body\.focus-mode \.top-stack/.test(block), "focus CSS must hide the top control bar");
-    assert(/body\.focus-mode \.player-in>\*:not\(\.kand-progress\)[^}]*opacity:0/.test(block), "focus CSS must fade the player rows except the progress row");
+    assert(/body\.focus-mode \.player-in>\*:not\(\.kand-progress\):not\(\.overall-progress\)[^}]*opacity:0/.test(block), "focus CSS must fade the player rows except the two progress rows");
     assert(/body\.focus-mode \.tabbar[^}]*opacity:0/.test(block), "focus CSS must fade the tab bar");
-    assert(!/body\.focus-mode \.bottom-stack[^}]*opacity:0/.test(block), "focus must NOT fade the whole bottom stack — that would hide the progress row, and a child cannot override a parent's opacity");
-    assert(/body\.focus-mode \.kand-progress\{opacity:1;visibility:visible/.test(block), "the Kand progress row must stay visible in focus mode (Dec 28)");
+    assert(!/body\.focus-mode \.bottom-stack[^}]*opacity:0/.test(block), "focus must NOT fade the whole bottom stack — that would hide the progress rows, and a child cannot override a parent's opacity");
+    assert(/body\.focus-mode \.kand-progress,body\.focus-mode \.overall-progress\{opacity:1;visibility:visible/.test(block), "both progress rows must stay visible in focus mode (Dec 28, Jan 1: the overall row was missing from the exemption, so desktop focus showed a single bar)");
     assert(!/body\.focus-mode \.verses\{padding-top/.test(block), "focus must not change the verses padding (that shifts the verses)");
     assert(!/body\.focus-mode \.awadhi\{font-size/.test(block), "focus must never change the verse font size (one size at all times, Dec 28)");
     assert(!/\.verse\.active \.awadhi\{font-size/.test(style), "the current verse must be exactly the same size as every other verse (no 1.35x active enlargement, Dec 28)");
@@ -2362,6 +2377,63 @@ async function main() {
     lockVerse(CT, 120, T0 + 5000);
     assert(document.body.classList.contains("focus-mode"), "focus must stay on through the advance");
     assert(fill.style.width === "69.2%", "overall fill at verse 120 must be 69.2%, got: " + fill.style.width);
+  });
+
+  await test("O4 the overall bar stays visible in desktop focus mode (Jan 1: both bars, never one)", () => {
+    const { CT, document, window } = newPage({ wide: true });
+    chantAt(CT, 4, CT.VERSES, 58, T0);
+    lockVerse(CT, 58, T0);
+    assert(document.body.classList.contains("focus-mode"), "focus must be on after the lock");
+    const row = document.querySelector(".overall-progress");
+    const cs = window.getComputedStyle(row);
+    assert(cs.visibility !== "hidden", "overall bar must not be hidden in focus mode, visibility=" + cs.visibility);
+    assert(parseFloat(cs.opacity) > 0.9, "overall bar must be fully visible in focus mode, opacity=" + cs.opacity);
+    const krow = document.querySelector(".kand-progress");
+    const kcs = window.getComputedStyle(krow);
+    assert(kcs.visibility !== "hidden", "Kand bar must not be hidden in focus mode");
+    assert(parseFloat(kcs.opacity) > 0.9, "Kand bar must be fully visible in focus mode, opacity=" + kcs.opacity);
+    /* Live in focus too: the fill moves on the advance. */
+    const fill = document.querySelector("#overallFill");
+    chantAt(CT, 4, CT.VERSES, 120, T0 + 5000);
+    lockVerse(CT, 120, T0 + 5000);
+    assert(fill.style.width === "69.2%", "overall fill must move in focus mode, got: " + fill.style.width);
+  });
+
+  await test("G5 the flow-speed dial is always visible in Chant Along, muted until the flow runs, and + works before the first lock", () => {
+    const { CT, document, window } = newPage();
+    const row = document.querySelector("#flowSpeedRow");
+    assert(row, "flow speed row must exist");
+    /* Always visible: the old visibility:hidden is gone, even with
+       the flow off — the dial must be findable before the first lock. */
+    const vis = window.getComputedStyle(row).visibility;
+    assert(vis !== "hidden", "dial must not be hidden before the flow starts, visibility=" + vis);
+    /* Muted until the flow runs (no .on), full once it runs. */
+    assert(!row.classList.contains("on"), "dial must start muted (no .on) before the flow runs");
+    /* + works before the first lock: 1.0 -> 1.1, and the choice
+       applies when the flow starts. */
+    document.querySelector("#flowSpeedUp").click();
+    assert(document.querySelector("#flowSpeedVal").textContent === "1.1×", "tap + before the lock must read 1.1×, got: " + document.querySelector("#flowSpeedVal").textContent);
+    assert(CT.flowSpeedMul === 1.1, "flowSpeedMul must be 1.1 after one tap +, got: " + CT.flowSpeedMul);
+    const i = 8;
+    chantAt(CT, 4, CT.VERSES, i, T0);
+    lockVerse(CT, i, T0);
+    lockVerse(CT, i + 1, T0 + 4000);
+    assert(CT.flowActive === true, "flow should be active after 2 locks");
+    assert(row.classList.contains("on"), "dial must go full (.on) once the flow runs");
+    assert(document.querySelector("#flowSpeedVal").textContent === "1.1×", "the pre-set 1.1× must survive the flow start, got: " + document.querySelector("#flowSpeedVal").textContent);
+  });
+
+  await test("G6 a set speed sticks across mic stop and Kand switch, driven from the dial (Jan 1: the person set it, they know the speed)", () => {
+    const { CT, document } = newPage();
+    document.querySelector("#flowSpeedUp").click();
+    document.querySelector("#flowSpeedUp").click(); // 1.2×
+    assert(CT.flowSpeedMul === 1.2, "speed must be 1.2× after two taps +, got: " + CT.flowSpeedMul);
+    CT.flowReset(); // mic stop
+    assert(CT.flowSpeedMul === 1.2, "speed must survive mic stop, got: " + CT.flowSpeedMul);
+    assert(document.querySelector("#flowSpeedVal").textContent === "1.2×", "dial must still read 1.2× after mic stop, got: " + document.querySelector("#flowSpeedVal").textContent);
+    CT.applyKandData(0, BAL, 0); // Kand switch to Bal
+    assert(CT.flowSpeedMul === 1.2, "speed must survive Kand switch, got: " + CT.flowSpeedMul);
+    assert(document.querySelector("#flowSpeedVal").textContent === "1.2×", "dial must still read 1.2× after Kand switch, got: " + document.querySelector("#flowSpeedVal").textContent);
   });
 
   const failed = results.filter((r) => !r.ok);
